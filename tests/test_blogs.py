@@ -1,0 +1,158 @@
+"""部落格來源：robots 判斷、事實抽取、快取與失敗隔離、配對規則。全部離線。"""
+import json
+import tempfile
+import unittest
+import urllib.error
+from datetime import date
+from pathlib import Path
+
+from pipeline import addresses, live, locate, matching
+from pipeline.collectors import blogs, osm
+
+TODAY = date(2026, 12, 15)
+BLOG = {"name": "測試部落格", "host": "blog.example", "type": "wordpress", "sponsored_categories": [9]}
+
+
+def shop(name, ref, lat=25.03, lng=121.54, district="大安區", **tags):
+    r = osm.parse_overpass_response({"elements": [
+        {"type": "node", "id": ref, "lat": lat, "lon": lng,
+         "tags": {"name": name, "amenity": "restaurant", **tags}}]})[0]
+    r["district"] = district
+    return r
+
+
+def wp(title, body="", day="2026-12-01T10:00:00", link="https://blog.example/1", categories=()):
+    return {"title": {"rendered": title}, "link": link, "date": day,
+            "content": {"rendered": body}, "categories": list(categories)}
+
+
+class TestRobots(unittest.TestCase):
+    URL = "https://blog.example/category/taipei/feed/"
+
+    def test_wildcard_disallow_is_honoured(self):
+        self.assertFalse(blogs.robots_allows("User-agent: *\nDisallow: /*/feed/", self.URL))
+        self.assertFalse(blogs.robots_allows("User-agent: a\nUser-agent: *\nDisallow: /*/feed/", self.URL))
+
+    def test_other_agents_rules_do_not_apply(self):
+        self.assertTrue(blogs.robots_allows("User-agent: BadBot\nDisallow: /*/feed/\n"
+                                            "User-agent: *\nDisallow: /wp-admin/", self.URL))
+        self.assertTrue(blogs.robots_allows("", self.URL))
+
+
+class TestAddresses(unittest.TestCase):
+    def test_same_door_written_differently(self):
+        self.assertEqual(addresses.street_key("106臺北市大安區和平東路二段118巷57號"),
+                         addresses.street_key("台北市大安區和平東路2段118巷57號1樓"))
+        self.assertEqual(addresses.street_key("忠孝東路四段205巷7弄11號"),
+                         addresses.street_key("台北市大安區忠孝東路四段205巷7弄11之1號"))
+        self.assertNotEqual(addresses.street_key("四維路170巷27號"), addresses.street_key("四維路170號"))
+        self.assertIsNone(addresses.street_key("台北市"))
+
+    def test_phones(self):
+        self.assertEqual(addresses.find_phones("02-2345-6789 / (02)23456789 / +886 2 2345 6789"), ["23456789"])
+        self.assertEqual(addresses.find_phones("手機 0912-345-678"), [])
+
+
+class TestDerive(unittest.TestCase):
+    def derive(self, title, body="", categories=()):
+        return blogs.parse_wordpress(json.dumps([wp(title, body, categories=categories)]), BLOG)[0]
+
+    def test_facts_without_body(self):
+        p = self.derive("【東門美食】某某小館 好吃", "<p>秘密內文</p><p>地址：台北市大安區金華街1號</p><p>電話：02-2345-6789</p>")
+        self.assertEqual((p["taipei_scope"], p["district"], p["phone"]), ("taipei", "大安區", "23456789"))
+        self.assertEqual(p["address"], "台北市大安區金華街1號")
+        self.assertNotIn("秘密內文", json.dumps(p, ensure_ascii=False))
+
+    def test_outside_and_roundup(self):
+        self.assertEqual(self.derive("板橋好店", "地址：新北市板橋區文化路一段1號")["taipei_scope"], "outside")
+        p = self.derive("【台北美食】大安區懶人包", "地址：台北市大安區金華街1號")
+        self.assertTrue(p["roundup"])
+        self.assertNotIn("address", p)
+
+    def test_sponsored_by_text_or_category(self):
+        self.assertTrue(self.derive("台北某店", "感謝店家邀請")["sponsored"])
+        self.assertTrue(self.derive("台北某店", categories=[9])["sponsored"])
+        self.assertFalse(self.derive("台北某店", "自費")["sponsored"])
+
+
+class TestFetch(unittest.TestCase):
+    def test_robots_refusal_stops_before_fetching_posts(self):
+        calls = []
+
+        def get(url):
+            calls.append(url)
+            return "User-agent: *\nDisallow: /wp-json/"
+
+        with self.assertRaises(blogs.RobotsDisallowed):
+            blogs.fetch_posts(BLOG, "2026-01-01", get=get, sleep=lambda _s: None)
+        self.assertEqual(len(calls), 1)
+
+    def test_one_failing_blog_keeps_its_old_posts(self):
+        config = {"blogs": [dict(BLOG), {**BLOG, "name": "乙", "host": "b.example"}]}
+        mode = {"fail": False}
+
+        def fetch(blog, since):
+            if mode["fail"] and blog["host"] == "b.example":
+                raise urllib.error.URLError("down")
+            return [{"title": "t", "url": f"https://{blog['host']}/{since}", "date": "2026-12-01",
+                     "source": blog["name"], "taipei_scope": "taipei"}]
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "c.json"
+            path.write_text(json.dumps(config), encoding="utf-8")
+            posts, _ = live.collect_blogs(tmp, TODAY, path, fetch)
+            self.assertEqual(len(posts), 2)
+            mode["fail"] = True
+            posts, status = live.collect_blogs(tmp, date(2026, 12, 16), path, fetch)
+            self.assertEqual([s["updated_at"] for s in status], ["2026-12-16", "2026-12-15"])
+            self.assertIn("https://b.example/2025-12-15", [p["url"] for p in posts])
+
+            def refused(_blog, _since):
+                raise blogs.RobotsDisallowed("x")
+            self.assertEqual(live.collect_blogs(tmp, TODAY, path, refused)[0], [])
+
+
+class TestLocator(unittest.TestCase):
+    def find(self, shops, title, **item):
+        r, _score, rule = locate.Locator(shops).find({"title": title, **item})
+        return (r and r["osm_id"]), rule
+
+    def test_address_or_phone_with_name(self):
+        shops = [shop("小店", 1, **{"addr:full": "台北市大安區金華街1號", "phone": "+886 2 2345 6789"})]
+        self.assertEqual(self.find(shops, "超讚的小店", address="台北市大安區金華街1號"), (1, "address"))
+        self.assertEqual(self.find(shops, "超讚的小店", phone="23456789"), (1, "phone"))
+        self.assertIsNone(self.find(shops, "隔壁新開的餐廳", address="台北市大安區金華街1號")[0])
+
+    def test_name_needs_district_support(self):
+        shops = [shop("春水堂", 1), shop("春水堂", 2, lat=25.09, district="士林區")]
+        self.assertEqual(self.find(shops, "【天母】春水堂｜珍奶", district="士林區"), (2, "name_district"))
+        self.assertEqual(self.find(shops, "春水堂｜珍奶", district="內湖區"), (None, "district_mismatch"))
+        self.assertEqual(self.find(shops, "春水堂｜珍奶")[1], "ambiguous_branch")
+
+    def test_different_door_in_same_district_is_not_guessed(self):
+        shops = [shop("阿明麵店老店", 1, **{"addr:full": "台北市大安區金華街1號"})]
+        self.assertEqual(self.find(shops, "阿明麵店老店", district="大安區",
+                                   address="台北市大安區信義路三段9號")[1], "address_mismatch")
+
+    def test_generic_and_midsentence_names_ignored(self):
+        shops = [shop("牛肉麵", 1), shop("好滋味", 2)]
+        self.assertIsNone(self.find(shops, "牛肉麵｜大安", district="大安區")[0])
+        self.assertIsNone(self.find(shops, "阿嬤的好滋味", district="大安區")[0])
+
+    def test_descriptions_later_in_title_are_not_names(self):
+        shops = [shop("古早味", 1), shop("胖老闆", 2), shop("鴨血之家", 3)]
+        self.assertIsNone(self.find(shops, "【東門美食】古早味點心攤", district="大安區")[0])
+        self.assertIsNone(self.find(shops, "【東門美食】某某麵舖 排隊人氣麵 鴨血之家", district="大安區")[0])
+        self.assertEqual(self.find(shops, "【東門美食】胖老闆小館", district="大安區")[0], 2)
+        self.assertIsNone(self.find(shops, "【東門美食】胖老闆的兒子", district="大安區")[0])
+
+    def test_district_in_title(self):
+        self.assertEqual(locate.district_in_title("[食記] 某某麵 台北大同 好吃"), "大同區")
+        self.assertIsNone(locate.district_in_title("[食記] 大同電鍋"))
+
+    def test_leading_place(self):
+        self.assertEqual(matching.leading_place(matching.fold("大安鼎泰豐")), "大安")
+
+
+if __name__ == "__main__":
+    unittest.main()

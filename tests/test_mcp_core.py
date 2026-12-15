@@ -1,0 +1,125 @@
+"""MCP 查詢邏輯：離線，不需要安裝 mcp 套件。"""
+import json
+import tempfile
+import unittest
+import urllib.error
+from datetime import date
+from io import BytesIO
+from pathlib import Path
+
+from taipei_food_mcp import core
+
+PAYLOAD = {
+    "meta": {"ptt_updated_at": "2026-12-15", "blogs": [{"name": "甲", "url": "https://a.example/", "posts": 1}]},
+    "restaurants": [
+        {"id": "node-1", "name": "阿明牛肉麵", "district": "大安區", "cuisine": ["牛肉麵"], "lat": 25.03, "lng": 121.54,
+         "address": "臺北市大安區永康街1號", "opening_hours": "Mo-Su 11:00-21:00",
+         "articles": [{"title": "好吃\u200b的\n麵" + "長" * 300, "url": "https://a.example/1", "date": "2026-12-01", "source": "甲",
+                       "sponsored": True}],
+         "score": {"overall": None, "samples": 1, "ranked": False}},
+        {"id": "node-2", "name": "某某咖啡", "district": "士林區", "cuisine": ["咖啡"], "lat": 25.09, "lng": 121.52},
+        {"id": "node-3", "name": "無座標小館", "district": "大安區"}],
+    "latest_posts": [
+        {"title": "[食記] 台北 阿明", "url": "https://www.ptt.cc/x", "date": "2026-12-10", "source": "ptt",
+         "author": "u", "push_count": 5},
+        {"title": "【東門】阿明", "url": "https://a.example/1", "date": "2026-10-01", "source": "甲",
+         "district": "大安區", "sponsored": True, "restaurant_id": "node-1"}]}
+
+
+def store():
+    tmp = tempfile.NamedTemporaryFile("w", suffix=".json", delete=False, encoding="utf-8")
+    json.dump(PAYLOAD, tmp)
+    tmp.close()
+    s = core.Store(source=tmp.name)
+    s.index()
+    Path(tmp.name).unlink()
+    return s
+
+
+class TestSearch(unittest.TestCase):
+    def setUp(self):
+        self.store = store()
+
+    def ids(self, **kw):
+        return [r["id"] for r in core.search_restaurants(self.store, **kw)["restaurants"]]
+
+    def test_filters(self):
+        self.assertEqual(self.ids(), ["node-1", "node-2", "node-3"])  # 有食記的在前
+        self.assertEqual(self.ids(query="永康街 牛肉麵"), ["node-1"])
+        self.assertEqual(self.ids(query="台北市大安"), ["node-1"])      # 臺／台 視為相同
+        self.assertEqual(self.ids(district="大安"), ["node-1", "node-3"])
+        self.assertEqual(self.ids(cuisine="咖啡"), ["node-2"])
+        self.assertEqual(self.ids(with_reviews_only=True), ["node-1"])
+        self.assertEqual(self.ids(limit=1), ["node-1"])
+
+    def test_nearby(self):
+        result = core.search_restaurants(self.store, latitude=25.031, longitude=121.54)
+        self.assertEqual([r["id"] for r in result["restaurants"]], ["node-1"])
+        self.assertAlmostEqual(result["restaurants"][0]["distance_m"], 111, delta=2)
+
+    def test_errors_say_what_is_allowed(self):
+        for kw, text in (({"district": "板橋區"}, "大安區"), ({"cuisine": "法國菜"}, "牛肉麵"),
+                         ({"latitude": 25.0}, "longitude"), ({"latitude": 35.6, "longitude": 139.7}, "台北")):
+            with self.assertRaisesRegex(core.FoodError, text):
+                core.search_restaurants(self.store, **kw)
+        with self.assertRaisesRegex(core.FoodError, "search_restaurants"):
+            core.get_restaurant(self.store, "nope")
+
+    def test_empty_result_points_to_posts(self):
+        self.assertIn("search_food_posts", core.search_restaurants(self.store, query="沒有這家")["hint"])
+
+    def test_detail_and_third_party_text(self):
+        shop = core.get_restaurant(self.store, "node-1")["restaurant"]
+        self.assertEqual(shop["opening_hours"], "Mo-Su 11:00-21:00")
+        title = shop["reviews"][0]["title"]
+        self.assertTrue(title.startswith("好吃的 麵"))
+        self.assertEqual(len(title), 200)
+        self.assertTrue(shop["reviews"][0]["possibly_sponsored"])
+
+    def test_posts(self):
+        def urls(**kw):
+            return [p["url"] for p in core.search_food_posts(self.store, today=date(2026, 12, 15), **kw)["posts"]]
+        self.assertEqual(len(urls(query="阿明")), 2)
+        self.assertEqual(urls(source="ptt"), ["https://www.ptt.cc/x"])
+        self.assertEqual(urls(since_days=30), ["https://www.ptt.cc/x"])
+        self.assertEqual(urls(exclude_sponsored=True), ["https://www.ptt.cc/x"])
+        self.assertEqual(urls(district="大安區"), ["https://a.example/1"])
+
+
+class TestStore(unittest.TestCase):
+    def test_posts_without_combined_list(self):
+        index = core.Index({"restaurants": PAYLOAD["restaurants"]})
+        self.assertEqual([p["restaurant_id"] for p in index.posts], ["node-1"])
+
+    def test_cache_refresh_and_stale_fallback(self):
+        now, calls, state = [1000.0], [], {"up": True}
+
+        def opener(_request, timeout):
+            calls.append(now[0])
+            if not state["up"]:
+                raise urllib.error.URLError("down")
+            return BytesIO(json.dumps(PAYLOAD).encode())
+
+        with tempfile.TemporaryDirectory() as tmp:
+            def new():
+                return core.Store("https://x.example/d.json", Path(tmp) / "c.json", lambda: now[0], opener)
+            first = new()
+            first.index()
+            new().index()
+            self.assertEqual(len(calls), 1)  # 新行程沿用磁碟快取
+            now[0] += core.CACHE_SECONDS + 1
+            state["up"] = False
+            self.assertIn("warning", core.list_options(first))
+            state["up"] = True
+            now[0] += core.CACHE_SECONDS + 1
+            self.assertNotIn("warning", core.list_options(first))
+
+    def test_no_network_and_no_cache(self):
+        def opener(_request, timeout):
+            raise urllib.error.URLError("down")
+        with tempfile.TemporaryDirectory() as tmp, self.assertRaisesRegex(core.FoodError, "網路"):
+            core.Store("https://x.example/d.json", Path(tmp) / "c.json", opener=opener).index()
+
+
+if __name__ == "__main__":
+    unittest.main()

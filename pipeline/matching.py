@@ -47,7 +47,7 @@ _GENERIC_WORDS = (
     "鐵板", "牛排館", "牛排", "火鍋", "鍋物", "拉麵", "燒肉", "燒烤", "烤肉", "串燒", "居酒屋",
     "壽司", "河粉", "牛肉麵", "水餃", "豆花", "豆漿", "早午餐", "早餐店", "早餐", "便當", "自助餐",
     "吃到飽", "煲仔飯", "滷味", "小吃店", "小吃", "美食", "漢堡", "披薩", "甜點", "烘焙", "熱炒",
-    "海鮮", "素食", "蔬食", "專賣店", "專門店", "健康餐",
+    "海鮮", "素食", "蔬食", "鵝肉", "切仔麵", "丼飯", "石頭火鍋", "廣東", "潮州", "港潮", "江浙", "上海", "專賣店", "專門店", "健康餐",
     "restaurant", "cafe", "café", "coffee", "bistro", "bar", "kitchen", "turkish", "thai",
     "burger", "pizza", "ramen", "steakhouse", "taipei",
 )
@@ -81,6 +81,22 @@ _FOLDED_GENERIC_RE = re.compile(
     "(?:%s)+" % "|".join(re.escape(_fold(w))
                           for w in sorted(_GENERIC_WORDS + _PLACE_WORDS + _FAR_PLACES,
                                           key=len, reverse=True)))
+
+
+_LEADING_PLACE_RE = re.compile(
+    "(?:%s)" % "|".join(re.escape(_fold(w)) for w in sorted(_PLACE_WORDS, key=len, reverse=True)))
+
+
+def fold(text):
+    """字形正規化（全半形、繁簡常見字、大小寫），不去分店、不去括號。"""
+    text = _fold(unicodedata.normalize("NFKC", str(text or "")))
+    return _PUNCT_RE.sub("", text)
+
+
+def leading_place(folded):
+    """已 fold 的字串開頭若是地名就回傳該地名。"""
+    match = _LEADING_PLACE_RE.match(folded)
+    return match.group(0) if match else None
 
 
 def split_branch(name):

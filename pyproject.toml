@@ -1,0 +1,26 @@
+# 這個套件只包含 MCP 伺服器；pipeline/ 與網站維持零依賴，不需要安裝。
+[project]
+name = "taipei-food-mcp"
+version = "0.2.0"
+description = "MCP server for Taipei restaurants and food-review links (OpenStreetMap, PTT Food, food blogs)."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "co2water", email = "co2water@users.noreply.github.com" }]
+requires-python = ">=3.10"
+dependencies = ["mcp>=2.2,<3"]
+
+[project.scripts]
+taipei-food-mcp = "taipei_food_mcp.server:main"
+
+[project.urls]
+Homepage = "https://co2water.github.io/taipei-food-tool/"
+Repository = "https://github.com/co2water/taipei-food-tool"
+
+[build-system]
+requires = ["uv_build>=0.11.24,<0.12.0"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-root = ""
+module-name = "taipei_food_mcp"

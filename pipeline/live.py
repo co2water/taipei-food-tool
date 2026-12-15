@@ -10,16 +10,19 @@ from __future__ import annotations
 
 import json
 import sys
+import xml.etree.ElementTree as ET
 import urllib.error
 from datetime import date, timedelta
 from pathlib import Path
 
-from .collectors import osm, ptt
+from .collectors import blogs, osm, ptt
 
 OSM_MAX_AGE_DAYS = 7
 OSM_MIN_POIS = 5000  # 台北市實際約 1.4 萬家；遠低於此視為回應不完整
 PTT_MAX_PAGES = 20
 PTT_KEEP_DAYS = 365
+BLOG_OVERLAP_DAYS = 3  # 增量抓取往回重疊幾天，接住晚發布或改期的文章
+BLOGS_PATH = Path(__file__).resolve().parent.parent / "data" / "blogs.json"
 
 
 def _read(path):
@@ -89,3 +92,37 @@ def collect_ptt(cache_dir, today=None, fetch=ptt.fetch_board_search,
                   key=lambda p: p["date"], reverse=True)
     _write(path, {"fetched_at": fetched_at, "complete": complete, "posts": kept})
     return [dict(p) for p in kept if p["is_review"]], fetched_at
+
+
+def collect_blogs(cache_dir, today=None, config=BLOGS_PATH, fetch=blogs.fetch_posts):
+    """回傳 (近一年文章, 各來源狀態)。某站失敗只影響該站，並沿用它的舊資料。"""
+    today = today or date.today()
+    path = Path(cache_dir) / "blogs.json"
+    cached = _read(path) or {}
+    oldest = (today - timedelta(days=PTT_KEEP_DAYS)).isoformat()
+    collected, kept_all, status = {}, [], []
+    for blog in json.loads(Path(config).read_text(encoding="utf-8"))["blogs"]:
+        old = cached.get(blog["host"]) or {"fetched_at": None, "posts": []}
+        since = oldest
+        if old["fetched_at"]:
+            last = date.fromisoformat(old["fetched_at"]) - timedelta(days=BLOG_OVERLAP_DAYS)
+            since = max(oldest, last.isoformat())
+        posts, fetched_at = {p["url"]: p for p in old["posts"]}, old["fetched_at"]
+        try:
+            posts.update({p["url"]: p for p in fetch(blog, since)})
+            fetched_at = today.isoformat()
+        except blogs.RobotsDisallowed:
+            print(f"{blog['host']} 的 robots.txt 已不允許抓取，停用並移除其文章", file=sys.stderr)
+            posts, fetched_at = {}, None
+        except (OSError, ValueError, KeyError, TypeError, ET.ParseError) as err:
+            print(f"{blog['host']} 抓取失敗（{type(err).__name__}: {str(err)[:80]}），"
+                  f"沿用 {fetched_at or '空'} 的資料", file=sys.stderr)
+        kept = sorted((p for p in posts.values() if p["date"] >= oldest),
+                      key=lambda p: p["date"], reverse=True)
+        collected[blog["host"]] = {"fetched_at": fetched_at, "posts": kept}
+        kept_all += [dict(p) for p in kept]
+        status.append({"name": blog["name"], "url": f"https://{blog['host']}/",
+                       "updated_at": fetched_at,
+                       "posts": sum(p["taipei_scope"] == "taipei" for p in kept)})
+    _write(path, collected)  # 不在設定檔裡的來源會一併從快取移除
+    return kept_all, status

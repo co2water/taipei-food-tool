@@ -1,0 +1,306 @@
+"""資料載入與查詢邏輯（標準函式庫，與 MCP SDK 無關，可離線測試）。
+
+資料就是網站公開的 data/restaurants.json。本機快取 6 小時；連不上時沿用舊快取並註明。
+"""
+from __future__ import annotations
+
+import json
+import math
+import os
+import re
+import sys
+import threading
+import time
+import unicodedata
+import urllib.error
+import urllib.parse
+import urllib.request
+from datetime import date, timedelta
+from pathlib import Path
+
+from . import __version__
+
+SITE = "https://co2water.github.io/taipei-food-tool/"
+DATA_URL = SITE + "data/restaurants.json"
+USER_AGENT = f"taipei-food-mcp/{__version__} (+https://github.com/co2water/taipei-food-tool)"
+CACHE_SECONDS = 6 * 3600
+MAX_LIMIT = 50
+ATTRIBUTION = "店家資料 © OpenStreetMap contributors (ODbL)；食記著作權屬原作者，引用時請附原文連結。"
+
+
+class FoodError(ValueError):
+    """查詢條件有誤；訊息會直接回給 agent，要說明怎麼改。"""
+
+
+def _cache_path():
+    if os.environ.get("TAIPEI_FOOD_CACHE"):
+        return Path(os.environ["TAIPEI_FOOD_CACHE"])
+    if sys.platform == "win32" and os.environ.get("LOCALAPPDATA"):
+        base = Path(os.environ["LOCALAPPDATA"])
+    else:
+        base = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache")
+    return base / "taipei-food-mcp" / "restaurants.json"
+
+
+def fold(text):
+    text = unicodedata.normalize("NFKC", str(text or "")).lower().replace("臺", "台")
+    return re.sub(r"\s+", "", text)
+
+
+def _clean(text, limit=200):
+    """第三方文字：拿掉控制與不可見字元並截短。"""
+    text = "".join(" " if ch in "\r\n\t" else ch for ch in str(text or "")
+                   if ch in "\r\n\t" or unicodedata.category(ch) not in ("Cc", "Cf", "Co", "Cs"))
+    return re.sub(r" {2,}", " ", text).strip()[:limit]
+
+
+def distance_m(lat1, lng1, lat2, lng2):
+    p1, p2 = math.radians(lat1), math.radians(lat2)
+    a = (math.sin((p2 - p1) / 2) ** 2
+         + math.cos(p1) * math.cos(p2) * math.sin(math.radians(lng2 - lng1) / 2) ** 2)
+    return 2 * 6_371_000 * math.asin(math.sqrt(a))
+
+
+class Store:
+    """載入並保存目前的資料；source 可以是網址或本機檔案路徑。"""
+
+    def __init__(self, source=None, cache=None, clock=time.time, opener=urllib.request.urlopen):
+        self.source = source or os.environ.get("TAIPEI_FOOD_DATA") or DATA_URL
+        self.cache = Path(cache) if cache else _cache_path()
+        self._clock, self._open = clock, opener
+        self._checked, self._index, self.warning = None, None, None
+        self._lock = threading.Lock()  # HTTP 模式下工具可能同時被呼叫
+
+    def index(self):
+        with self._lock:
+            now = self._clock()
+            if self._index is None or now - self._checked > CACHE_SECONDS:
+                self._index, self._checked = Index(self._load(now)), now
+            return self._index
+
+    def _load(self, now):
+        self.warning = None
+        if not self.source.lower().startswith(("http://", "https://")):
+            return json.loads(Path(self.source).read_text(encoding="utf-8"))
+        cached = None
+        try:
+            cached = json.loads(self.cache.read_text(encoding="utf-8"))
+            if cached.get("source") != self.source:
+                cached = None
+            elif 0 <= now - cached["saved_at"] < CACHE_SECONDS:
+                return cached["payload"]
+        except (OSError, ValueError, KeyError):
+            cached = None
+        try:
+            request = urllib.request.Request(self.source, headers={"User-Agent": USER_AGENT})
+            with self._open(request, timeout=30) as response:
+                payload = json.loads(response.read().decode("utf-8"))
+            if not payload.get("restaurants"):
+                raise ValueError("資料檔沒有店家")
+        except (OSError, ValueError) as err:
+            if cached:
+                self.warning = "連不上資料來源，以下是先前下載的資料。"
+                return cached["payload"]
+            raise FoodError(f"無法下載餐廳資料（{type(err).__name__}）。請檢查網路後再試。") from err
+        try:
+            self.cache.parent.mkdir(parents=True, exist_ok=True)
+            temp = self.cache.with_suffix(f".{os.getpid()}.tmp")
+            temp.write_text(json.dumps({"source": self.source, "saved_at": now, "payload": payload},
+                                       ensure_ascii=False), encoding="utf-8")
+            temp.replace(self.cache)
+        except OSError:
+            pass  # 無法寫快取時只是下次重新下載
+        return payload
+
+
+class Index:
+    def __init__(self, payload):
+        self.meta = payload.get("meta", {})
+        self.shops = payload["restaurants"]
+        self.posts = payload.get("latest_posts")
+        if self.posts is None:  # 範例建置沒有總表，從各店的食記湊出來
+            self.posts = sorted(({**p, "restaurant_id": r["id"]} for r in self.shops for p in _posts_of(r)),
+                                key=lambda p: p.get("date") or "", reverse=True)
+        self.by_id = {r["id"]: r for r in self.shops}
+        self.shop_text = {r["id"]: fold(" ".join(map(str, (
+            r.get("name"), r.get("branch") or "", r.get("district") or "", r.get("address") or "",
+            *r.get("cuisine", ()), *r.get("tags", ()))))) for r in self.shops}
+        self.districts, self.cuisines = {}, {}
+        for r in self.shops:
+            if r.get("district"):
+                self.districts[r["district"]] = self.districts.get(r["district"], 0) + 1
+            for c in r.get("cuisine", ()):
+                self.cuisines[c] = self.cuisines.get(c, 0) + 1
+
+    def district(self, value):
+        if not value:
+            return None
+        wanted = fold(value).removeprefix("台北市").removesuffix("區") + "區"
+        if wanted not in self.districts:
+            raise FoodError(f"沒有「{value}」這個行政區。可用：{'、'.join(sorted(self.districts))}")
+        return wanted
+
+    def cuisine(self, value):
+        if not value:
+            return None
+        if value not in self.cuisines:
+            raise FoodError(f"沒有「{value}」這個菜系。可用：{'、'.join(self._ranked(self.cuisines))}。"
+                            "找特定菜色可改用 query。")
+        return value
+
+    @staticmethod
+    def _ranked(counts):
+        return sorted(counts, key=lambda k: -counts[k])
+
+
+def _words(query):
+    return [fold(w) for w in re.split(r"\s+", (query or "").strip()) if fold(w)]
+
+
+def _limit(value):
+    return max(1, min(MAX_LIMIT, int(value)))
+
+
+def _posts_of(r):
+    return sorted(r.get("articles", []) + r.get("ptt_posts", []), key=lambda p: p.get("date", ""), reverse=True)
+
+
+def _post(p):
+    out = {"title": _clean(p.get("title")), "url": p.get("url"), "date": p.get("date"),
+           "source": "PTT 美食版" if p.get("source") == "ptt" else _clean(p.get("source"), 40)}
+    if p.get("source") == "ptt":
+        out["author"] = _clean(p.get("author"), 40)
+        out["net_push"] = p.get("push_count", 0)
+    if p.get("sponsored"):
+        out["possibly_sponsored"] = True
+    if p.get("roundup"):
+        out["covers_many_shops"] = True
+    for key in ("district", "address"):
+        if p.get(key):
+            out[key] = _clean(p[key], 80)
+    if p.get("restaurant_id"):
+        out["restaurant_id"] = p["restaurant_id"]
+    return out
+
+
+def _shop(r, distance=None):
+    posts = _posts_of(r)
+    score = r.get("score") or {}
+    out = {"id": r["id"], "name": _clean(r["name"], 80)}
+    if r.get("branch"):
+        out["branch"] = _clean(r["branch"], 40)
+    out.update(district=r.get("district"), cuisine=r.get("cuisine", []))
+    if r.get("address"):
+        out["address"] = _clean(r["address"], 120)
+    if distance is not None:
+        out["distance_m"] = round(distance)
+    out["review_posts"] = len(posts)
+    out["review_authors"] = score.get("samples", 0)
+    if score.get("ranked"):
+        out["score_out_of_5"] = round(score["overall"] * 5, 1)
+    out["page"] = SITE + "#" + urllib.parse.quote(r["id"])
+    return out
+
+
+def _envelope(store, index, **body):
+    body["data_updated"] = index.meta.get("ptt_updated_at") or index.meta.get("generated_at")
+    if store.warning:
+        body["warning"] = store.warning
+    body["attribution"] = ATTRIBUTION
+    return body
+
+
+def search_restaurants(store, query="", district=None, cuisine=None, latitude=None, longitude=None,
+                       radius_m=800, with_reviews_only=False, limit=10):
+    index = store.index()
+    district, cuisine, words, limit = index.district(district), index.cuisine(cuisine), _words(query), _limit(limit)
+    if (latitude is None) != (longitude is None):
+        raise FoodError("latitude 和 longitude 要一起給。")
+    near = latitude is not None
+    if near and not (24.9 <= latitude <= 25.3 and 121.4 <= longitude <= 121.7):
+        raise FoodError("座標不在台北市附近。本資料只涵蓋台北市，請確認 latitude 約 25.0、longitude 約 121.5。")
+    if near and not 50 <= radius_m <= 10_000:
+        raise FoodError("radius_m 請給 50 到 10000 公尺。")
+    found = []
+    for r in index.shops:
+        if district and r.get("district") != district or cuisine and cuisine not in r.get("cuisine", ()):
+            continue
+        posts = len(r.get("articles", ())) + len(r.get("ptt_posts", ()))
+        if with_reviews_only and not posts:
+            continue
+        if not all(w in index.shop_text[r["id"]] for w in words):
+            continue
+        away = None
+        if near:
+            if r.get("lat") is None:
+                continue
+            away = distance_m(latitude, longitude, r["lat"], r["lng"])
+            if away > radius_m:
+                continue
+        authors = (r.get("score") or {}).get("samples", 0)
+        filled = sum(bool(r.get(k)) for k in ("cuisine", "opening_hours", "address", "phone", "website"))
+        order = (away,) if near else (-authors, -posts, bool(r.get("chain")), -filled)
+        found.append((order, r["id"], r, away))
+    found.sort(key=lambda f: f[:2])
+    body = {"total": len(found), "restaurants": [_shop(r, away) for _o, _i, r, away in found[:limit]]}
+    if not found:
+        body["hint"] = "沒有符合的店。很多店 OpenStreetMap 沒收錄，可改用 search_food_posts 找食記，或放寬條件。"
+    return _envelope(store, index, **body)
+
+
+def get_restaurant(store, restaurant_id):
+    index = store.index()
+    r = index.by_id.get((restaurant_id or "").strip())
+    if r is None:
+        raise FoodError(f"找不到 id「{restaurant_id}」。id 長得像 node-123456，請先用 search_restaurants 取得。")
+    out = _shop(r)
+    for key in ("phone", "website", "opening_hours"):
+        if r.get(key):
+            out[key] = _clean(r[key], 300)
+    if r.get("lat") is not None:
+        out["latitude"], out["longitude"] = r["lat"], r["lng"]
+    where = " ".join(filter(None, (r["name"], r.get("branch"), r.get("address") or f"台北市{r.get('district', '')}")))
+    out["google_maps"] = "https://www.google.com/maps/search/?api=1&query=" + urllib.parse.quote(where)
+    if r.get("cuisine_guessed"):
+        out["cuisine_note"] = "菜系由店名推定"
+    out["reviews"] = [_post(p) for p in _posts_of(r)]
+    return _envelope(store, index, restaurant=out,
+                     note="營業時間是 OpenStreetMap 格式（Mo=週一…Su=週日），可能過時；出發前請向店家確認。")
+
+
+def search_food_posts(store, query="", district=None, source="all", since_days=365,
+                      exclude_sponsored=False, limit=10, today=None):
+    index = store.index()
+    district, words, limit = index.district(district), _words(query), _limit(limit)
+    if source not in ("all", "ptt", "blog"):
+        raise FoodError("source 只能是 all、ptt 或 blog。")
+    if not 1 <= since_days <= 365:
+        raise FoodError("since_days 請給 1 到 365；資料只保留近一年。")
+    oldest = ((today or date.today()) - timedelta(days=since_days)).isoformat()
+    found = []
+    for p in index.posts:
+        if (p.get("date") or "") < oldest or district and p.get("district") != district:
+            continue
+        if source != "all" and (p.get("source") == "ptt") != (source == "ptt"):
+            continue
+        if exclude_sponsored and p.get("sponsored"):
+            continue
+        text = fold(" ".join(str(p.get(k) or "") for k in ("title", "address", "district", "source", "author")))
+        if all(w in text for w in words):
+            found.append(p)
+    body = {"total": len(found), "posts": [_post(p) for p in found[:limit]]}
+    if not found:
+        body["hint"] = "沒有符合的食記。只能搜尋標題、地址與來源，不含內文；試試更短的關鍵字或拿掉行政區。"
+    return _envelope(store, index, **body)
+
+
+def list_options(store):
+    index = store.index()
+    ptt = sum(p.get("source") == "ptt" for p in index.posts)
+    return _envelope(
+        store, index, restaurants=len(index.shops),
+        districts=dict(sorted(index.districts.items(), key=lambda kv: -kv[1])),
+        cuisines={k: index.cuisines[k] for k in index._ranked(index.cuisines)},
+        post_sources=[{"name": "PTT 美食版", "posts": ptt}]
+        + [{"name": b["name"], "url": b["url"], "posts": b["posts"]} for b in index.meta.get("blogs", [])],
+        restaurants_updated=index.meta.get("osm_updated_at"), site=SITE)

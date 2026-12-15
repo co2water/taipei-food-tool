@@ -6,7 +6,8 @@
 ![License: MIT](https://img.shields.io/badge/license-MIT-green)
 ![Dependencies: none](https://img.shields.io/badge/dependencies-none-lightgrey)
 
-台北市 12 區約 1.4 萬家餐廳、咖啡店與小吃的地圖和列表，附上 PTT 美食版近一年的食記連結。
+台北市 12 區約 1.4 萬家餐廳、咖啡店與小吃的地圖和列表，附上 PTT 美食版和 6 個美食部落格近一年的食記連結。
+也可以用 [MCP](#mcp) 讓你自己的 AI agent 直接查。
 每天由 GitHub Actions 更新並部署到 GitHub Pages，沒有伺服器、沒有會員系統，月成本 US$0。
 程式碼開源，任何人都可以 fork 一份自己的。
 
@@ -30,6 +31,47 @@ python3 -m http.server 8000 --directory site
 # 開 http://localhost:8000
 ```
 
+## MCP
+
+`taipei-food-mcp` 讓支援 MCP 的 agent（Claude Code、Claude Desktop、Cursor 等）查這份資料。
+唯讀、不需要金鑰；資料取自網站，每天更新，本機快取 6 小時。需要先安裝 [uv](https://docs.astral.sh/uv/)。
+
+Claude Code：
+
+```bash
+claude mcp add taipei-food -s user -- uvx --from git+https://github.com/co2water/taipei-food-tool taipei-food-mcp
+```
+
+Claude Desktop、Cursor 等用設定檔的 agent：
+
+```json
+{
+  "mcpServers": {
+    "taipei-food": {
+      "command": "uvx",
+      "args": ["--from", "git+https://github.com/co2water/taipei-food-tool", "taipei-food-mcp"]
+    }
+  }
+}
+```
+
+只接受網址的 agent：先執行下面這行，再連 `http://127.0.0.1:8765/mcp`。只聽本機，沒有登入機制，不要轉發到公開網路。
+
+```bash
+uvx --from git+https://github.com/co2water/taipei-food-tool taipei-food-mcp --http --port 8765
+```
+
+| 工具 | 用途 |
+|---|---|
+| `search_restaurants` | 依店名、路名、行政區、菜系或座標附近找店 |
+| `get_restaurant` | 一家店的地址、電話、營業時間、地圖與食記連結 |
+| `search_food_posts` | 找近一年食記，含地圖還沒收錄的店；可分來源、排除疑似業配 |
+| `list_options` | 行政區、菜系、來源清單與資料日期 |
+
+可以這樣問：「永康街附近 500 公尺有什麼牛肉麵？」「最近一個月信義區有哪些新食記，不要業配。」
+
+MCP 只回傳標題、事實與連結，不含食記內文。`TAIPEI_FOOD_DATA` 可指向自己的 `restaurants.json`（網址或路徑）。
+
 ## 架構
 
 ```
@@ -37,9 +79,12 @@ pipeline/            Python 資料管線（標準函式庫，零依賴）
   collectors/
     osm.py           OpenStreetMap Overpass 餐廳 POI（查詢/解析分離）
     ptt.py           PTT 美食版列表與文章解析（禮貌限速、只收食記類）
-    rss.py           部落格 RSS / Atom 解析
+    blogs.py         部落格食記（WordPress REST API 或 RSS；來源清單在 data/blogs.json）
+    rss.py           通用 RSS / Atom 解析
   live.py            真實建置的收集流程：快取、增量、失敗沿用上一版
   geo.py             由座標判定行政區
+  addresses.py       地址與電話的抽取、門牌比對
+  locate.py          用現有店名比對標題，以電話、門牌、行政區佐證
   tidy.py            菜系整理、穩定 id、輸出精簡檔
   extract.py         店名抽取（PTT/RSS 標題與內文規則、停用詞防護、信心分數）
   merge.py           OSM POI 合併去重（距離/地址判定、provenance、穩定 id）
@@ -48,6 +93,7 @@ pipeline/            Python 資料管線（標準函式庫，零依賴）
   scoring.py         貝葉斯收縮、新鮮度衰減、業配降權、權重合成
   summarize.py       抽取式摘要（預設）+ LLM BYOK / 本機 Ollama 選配、快取、失敗降級
   build.py           CLI：seed + 收集結果 -> site/data/restaurants.json
+taipei_food_mcp/     MCP 伺服器（獨立套件，唯一需要安裝依賴的部分）
 site/                靜態前端（vanilla HTML/CSS/JS，無建置步驟）
 data/                curated.json 為自己策展的店；seed.json 與 sample-* 為虛構範例；
                      taipei-districts.json 為行政區界線；review-queue.json（不進 repo）為人工審核佇列
@@ -61,11 +107,12 @@ tests/               unittest（fixture 離線測試）
 |---|---|---|
 | OpenStreetMap | Overpass API | POI 基本資料（ODbL，標註來源） |
 | PTT 美食版 | 禮貌抓取（限速、UA、每日增量） | 標題/日期/作者 ID/推噓數/連結 + 自寫摘要，不轉載全文 |
-| 美食部落格 | RSS/Atom | 標題/日期/來源/連結 + 自寫摘要，不轉載全文 |
+| 美食部落格 | 公開 REST API 或 RSS（先查 robots.txt） | 標題/日期/來源/連結/店址/是否疑似業配，不存內文 |
 | Dcard 美食板 | **不自動蒐集**（協議禁止） | 僅外連搜尋入口 + 人工投稿連結 |
 | Google Places | BYOK 選配 | 不保存；使用者自己的 key 即時抓取 |
 
 評分權重：部落格食記 55% / PTT 推噓情緒 20% / 社群策展 25%，缺的項目按比例重算。
+部落格目前只計作者人數，不評情緒：標題與內文幾乎都是好評，用詞彙計分沒有鑑別力。
 近一年要有 3 位以上不同作者寫過才計分、才進排行榜；未達門檻的店只列食記連結。
 PTT 對應門檻 0.93（店名常為簡稱，門檻更嚴），低信心進 `data/review-queue.json` 人工審核。
 Google 評分不入排行，只在詳情頁即時顯示。
@@ -158,7 +205,10 @@ python3 -m pipeline.build --fetch-osm --fetch-ptt --rss-url <RSS> --summarize ol
   之後每天只抓到整頁都看過為止。日期由文章網址的時間戳取得。
 - **快取**放在 `data/.cache/`，不進 repo；GitHub Actions 用 actions/cache 保存。
 - **自己策展的店**寫在 `data/curated.json`，欄位會優先於 OSM；`community_score`（0–1）計入評分。
-- **部落格**：加 `--rss-url <RSS>`（可重複）。目前網站還沒接任何部落格，加之前請先看該站條款。
+- **部落格**：來源在 `data/blogs.json`，目前 6 個。第一次回溯一年（共二十多個請求），之後只抓新文章。
+  內文只在記憶體裡找地址、電話、是否業配，用完即丟。每次抓取前都重查 robots.txt，
+  一旦不允許就停用該站並移除它的文章。新增來源的條件、看過但排除的站也寫在同一個檔案。
+  `--rss-url <RSS>` 可另外臨時加入其他 RSS。
 
 `--fetch-osm`、`--fetch-ptt` 是不帶快取的單次抓取，保留給除錯用。
 
@@ -181,8 +231,9 @@ python3 -m pipeline.build --fetch-osm --fetch-ptt --rss-url <RSS> --summarize ol
 
 ## 已知限制
 
-- PTT 食記約兩成能自動對到店家：很多店 OSM 還沒收錄，或標題沒寫清楚店名。
-  對不到的仍列在「PTT 最新台北食記」。
+- 食記約兩成能自動對到地圖上的店：多數是 OSM 還沒收錄那家店，其餘是標題沒寫店名。
+  對不到的仍可在網站搜尋，或用 MCP 的 `search_food_posts` 找到。
+- 業配判斷靠關鍵字與部落格自己的分類，會有漏判。
 - PTT 列表頁只有標題和推文數，所以沒有內文摘要；推文數是推減噓，不是分開的推與噓。
 - 目前多數店家還沒滿 3 位作者，排行榜可能是空的。
 - OSM 由志工維護，會有歇業未更新、缺地址或缺菜系的店。沒有菜系標籤時用店名判斷，詳情頁會註明。
@@ -191,8 +242,8 @@ python3 -m pipeline.build --fetch-osm --fetch-ptt --rss-url <RSS> --summarize ol
 
 ## 部署自己的一份
 
-1. Fork 這個 repo，把 `site/app.js` 的 `REPO`、`site/index.html` 頁尾連結，以及
-   `pipeline/collectors/` 裡的 `USER_AGENT` 換成你的。
+1. Fork 這個 repo，把 `site/app.js` 的 `REPO`、`site/index.html` 頁尾連結，
+   `pipeline/collectors/` 裡的 `USER_AGENT`、`taipei_food_mcp/core.py` 的 `SITE` 換成你的。
 2. Settings → Pages → Source 選 **GitHub Actions**，再到 Actions 頁啟用 workflow。
 3. 手動執行一次 `Build data & deploy site`，之後每天自動更新。
 

@@ -95,7 +95,8 @@ _PLACE_FIELDS = ("id", "name", "branch", "district", "cuisine", "cuisine_guessed
                  "lat", "lng", "phone", "website", "opening_hours", "place_id", "osm_ref",
                  "chain", "tags", "summary", "score")
 _POST_FIELDS = ("title", "url", "date", "author", "source", "push_count", "push", "boo",
-                "summary", "summary_source", "sponsored", "sponsored_suspected")
+                "summary", "summary_source", "sponsored", "sponsored_suspected",
+                "district", "address", "roundup")
 
 
 def _pick(item, fields):
@@ -103,7 +104,10 @@ def _pick(item, fields):
 
 
 def compact_post(post):
-    return _pick(post, _POST_FIELDS)
+    out = _pick(post, _POST_FIELDS)
+    if out.get("author") == out.get("source"):  # 部落格的作者就是來源，不重複列
+        out.pop("author", None)
+    return out
 
 
 def compact(restaurant):
@@ -120,5 +124,5 @@ def compact(restaurant):
         out.pop("score", None)
     for field in ("articles", "ptt_posts"):
         if restaurant.get(field):
-            out[field] = [_pick(p, _POST_FIELDS) for p in restaurant[field]]
+            out[field] = [compact_post(p) for p in restaurant[field]]
     return out

@@ -27,7 +27,7 @@ function readFavorites() {
 }
 
 const state = {
-  meta: {}, shops: [], byId: new Map(), latest: [], favorites: readFavorites(),
+  meta: {}, shops: [], byId: new Map(), latest: [], posts: [], favorites: readFavorites(),
   view: "list", list: [], shown: PAGE, latestShown: LATEST_PAGE, map: null, layer: null, mapped: null,
 };
 
@@ -70,7 +70,12 @@ function applyFilters() {
     && words.every((w) => r._text.includes(w))
   ).sort(SORTS[$("sort").value]);
   state.shown = PAGE;
+  // 食記清單跟著搜尋與行政區走：很多店 OSM 沒收錄，只找得到食記
+  state.posts = state.latest.filter((p) => (!district || p.district === district)
+    && words.every((w) => p._text.includes(w)));
+  state.latestShown = LATEST_PAGE;
   renderList();
+  renderLatest();
   if (state.view !== "list") renderMap();
 }
 
@@ -135,7 +140,7 @@ function renderMap() {
     radius: r._posts ? 10 : 8, weight: 2, color: "#fff", fillOpacity: 1, fillColor: r._posts ? "#b3261e" : "#0f6b57",
   }).bindTooltip(esc(title(r))).on("click", () => openDetail(r.id))));
   const missing = state.list.length - placed.length;
-  $("map-note").textContent = `紅點有 PTT 食記，綠點還沒有。${missing ? `另有 ${num(missing)} 家沒有座標，只在列表中。` : ""}`;
+  $("map-note").textContent = `紅點有食記，綠點還沒有。${missing ? `另有 ${num(missing)} 家沒有座標，只在列表中。` : ""}`;
 }
 
 function setView(view) {
@@ -161,19 +166,31 @@ const postTitle = (p) => String(p.title || "").replace(/^\s*\[[^\]]*\]\s*/, "") 
 const postLink = (p) => `<a href="${esc(safeUrl(p.url))}" target="_blank" rel="noopener">${esc(postTitle(p))}</a>`;
 
 function renderSide() {
-  const top = state.shops.filter(isRanked).sort(SORTS.score).slice(0, 10);
+  const ranked = state.shops.filter(isRanked).sort(SORTS.score).slice(0, 10);
+  const samples = (r) => (r.score ? r.score.samples : 0);
+  const top = ranked.length ? ranked : state.shops.filter((r) => samples(r) > 1)
+    .sort((a, b) => samples(b) - samples(a) || SORTS.score(a, b)).slice(0, 10);
   const min = state.meta.min_articles || 3;
   $("ranking-list").innerHTML = top.map((r) =>
-    `<li><button type="button" data-id="${esc(r.id)}">${esc(title(r))}　${esc(scoreText(r))}</button></li>`).join("");
-  $("ranking-note").textContent = top.length
-    ? `近一年有 ${min} 位以上不同作者寫過才計分。部落格占 55%、PTT 20%、站長評分 25%，缺的項目按比例重算。`
-    : `還沒有店家上榜。一家店近一年要有 ${min} 位以上不同作者寫過才會計分，目前食記還在累積。`;
-  $("latest").innerHTML = state.latest.slice(0, state.latestShown).map((p) => {
+    `<li><button type="button" data-id="${esc(r.id)}">${esc(title(r))}　<span class="note">${ranked.length ? esc(scoreText(r)) : `${samples(r)} 位作者`}</span></button></li>`).join("");
+  $("ranking-title").textContent = ranked.length ? "排行榜" : "最多作者寫過";
+  $("ranking-note").textContent = ranked.length
+    ? `近一年有 ${min} 位以上不同作者寫過才計分，依 PTT 推文與站長評分計算。部落格多為好評，只計人數、不計分。`
+    : `依近一年寫過的作者人數排序。滿 ${min} 位才計分，目前還沒有店家達到。`;
+  const blogs = (state.meta.blogs || []).filter((b) => b.posts);
+  $("blog-sources").innerHTML = blogs.map((b) =>
+    `、<a href="${esc(safeUrl(b.url))}" target="_blank" rel="noopener">${esc(b.name)}</a>`).join("");
+}
+
+function renderLatest() {
+  const narrowed = state.posts.length !== state.latest.length;
+  $("latest-title").textContent = narrowed ? `符合條件的食記（${num(state.posts.length)} 篇）` : "最新台北食記";
+  $("latest").innerHTML = state.posts.slice(0, state.latestShown).map((p) => {
     const shop = state.byId.get(p.restaurant_id);
-    return `<li>${postLink(p)}<p class="note">${esc(postMeta(p))}</p>${shop
+    return `<li>${postLink(p)}<p class="note">${esc([postMeta(p), p.district].filter(Boolean).join(" · "))}</p>${shop
       ? `<button type="button" class="text-button" data-id="${esc(shop.id)}">看店家：${esc(title(shop))}</button>` : ""}</li>`;
-  }).join("") || '<li class="note">目前沒有食記資料。</li>';
-  $("latest-more").hidden = state.latestShown >= state.latest.length;
+  }).join("") || '<li class="note">沒有符合的食記。</li>';
+  $("latest-more").hidden = state.latestShown >= state.posts.length;
 }
 
 /* ---------- 店家詳情 ---------- */
@@ -239,7 +256,7 @@ function detailHtml(r) {
     <h3>食記</h3>
     ${posts.length ? `<ul class="posts">${posts.map((p) => `<li>${postLink(p)}<p class="note">${esc(postMeta(p))}</p></li>`).join("")}</ul>
       ${isRanked(r) ? "" : `<p class="note">不同作者滿 ${state.meta.min_articles || 3} 位才計分，資料累積中。</p>`}`
-    : "<p>近一年的 PTT 美食版沒有找到這家店的食記。</p>"}
+    : "<p>近一年收錄的 PTT 與部落格裡，沒有找到這家店的食記。</p>"}
     <div class="row">
       <a class="link-button" href="https://www.ptt.cc/bbs/Food/search?q=${encodeURIComponent(r.name)}" target="_blank" rel="noopener">搜尋 PTT</a>
       <a class="link-button" href="https://www.dcard.tw/search?query=${encodeURIComponent(r.name)}" target="_blank" rel="noopener">搜尋 Dcard</a>
@@ -301,13 +318,14 @@ async function init() {
     $("status").textContent = `資料載入失敗（${err.message}），請重新整理。自架時請先執行 python -m pipeline.build --live。`;
     return;
   }
+  state.latest.forEach((p) => { p._text = fold([p.title, p.address, p.source, p.author].join(" ")); });
   const collator = new Intl.Collator("zh-Hant-TW");
   [...state.shops].sort((a, b) => collator.compare(a.name, b.name)).forEach((r, i) => { r._order = i; });
   state.shops.forEach((r) => { prepare(r); state.byId.set(r.id, r); });
   const m = state.meta;
   $("facts").innerHTML = [
     `${num(state.shops.length)} 家店`,
-    state.latest.length ? `近一年 ${num(state.latest.length)} 篇 PTT 食記` : "",
+    state.latest.length ? `近一年 ${num(state.latest.length)} 篇食記` : "",
     m.ptt_updated_at || m.osm_updated_at ? `${m.ptt_updated_at || m.osm_updated_at} 更新` : "",
   ].filter(Boolean).map((part) => `<span>${esc(part)}</span>`).join(" · ");
   fillFilters(); applyFilters(); renderSide(); keyStatus();
@@ -322,7 +340,7 @@ async function init() {
     renderList();
     $("shops").children[from].firstElementChild.focus();
   });
-  $("latest-more").addEventListener("click", () => { state.latestShown += LATEST_PAGE * 2; renderSide(); });
+  $("latest-more").addEventListener("click", () => { state.latestShown += LATEST_PAGE * 2; renderLatest(); });
   document.querySelectorAll(".views button").forEach((b) => b.addEventListener("click", () => setView(b.dataset.view)));
   document.querySelector(".layout").addEventListener("click", (e) => {
     const target = e.target.closest("[data-id]");

@@ -19,3 +19,13 @@ jobs:
         run: python -m unittest discover -s tests -v
       - name: Sample build smoke test
         run: python -m pipeline.build --sample
+
+  mcp:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - name: Connect to the MCP server over stdio and HTTP
+        run: |
+          uv run --locked python -m pipeline.build --sample
+          uv run --locked python tests/mcp_smoke.py site/data/restaurants.json
