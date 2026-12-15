@@ -1,0 +1,22 @@
+name: 食記投稿
+description: 投稿公開食記連結（只收連結，不收全文；Dcard 僅人工投稿）
+title: "[食記] 店名（分店）"
+labels: ["article-submission"]
+body:
+  - type: input
+    id: url
+    attributes: {label: 文章連結}
+    validations: {required: true}
+  - type: input
+    id: restaurant
+    attributes: {label: 對應餐廳與分店}
+    validations: {required: true}
+  - type: input
+    id: summary
+    attributes: {label: 一句話摘要（自寫）}
+  - type: checkboxes
+    id: sponsored
+    attributes:
+      label: 業配標記
+      options:
+        - label: 這篇是業配/邀約文

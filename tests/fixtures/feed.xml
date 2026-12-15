@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0"><channel>
+<title>範例美食部落格</title>
+<link>https://example.com/</link>
+<item>
+  <title>[範例] 範例麻辣火鍋食記</title>
+  <link>https://example.com/hotpot</link>
+  <pubDate>Thu, 20 Nov 2026 12:00:00 +0800</pubDate>
+  <description>&lt;p&gt;湯頭濃郁，&lt;b&gt;好吃&lt;/b&gt;推薦。&lt;/p&gt;</description>
+</item>
+<item>
+  <title>[範例] 範例拉麵心得</title>
+  <link>https://example.com/ramen</link>
+  <pubDate>Mon, 01 Dec 2026 12:00:00 +0800</pubDate>
+  <description>拉麵多汁，必點溏心蛋。</description>
+</item>
+</channel></rss>

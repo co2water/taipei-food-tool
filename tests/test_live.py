@@ -1,0 +1,187 @@
+"""真實建置路徑：快取與失敗沿用、行政區、精簡輸出、大量資料下的配對規則。全部離線。"""
+import json
+import tempfile
+import unittest
+import urllib.error
+from datetime import date
+from pathlib import Path
+
+from pipeline import build as build_module
+from pipeline import extract, geo, live, matching, merge, scoring, tidy
+from pipeline.collectors import osm, ptt
+
+ROOT = Path(__file__).resolve().parent.parent
+TODAY = date(2026, 12, 15)
+
+
+def post(n, day, title="[食記] 台北大安 測試小店", push=3):
+    return {"title": title, "url": f"https://www.ptt.cc/bbs/Food/{n}", "date": day,
+            "author": f"user{n}", "push_count": push, "is_review": True, "source": "ptt"}
+
+
+def place(name, ref, lat=25.0263, lng=121.5436, **extra):
+    element = {"type": "node", "id": ref, "lat": lat, "lon": lng,
+               "tags": {"name": name, "amenity": "restaurant", **extra}}
+    return osm.parse_overpass_response({"elements": [element]})[0]
+
+
+class TestDistricts(unittest.TestCase):
+    def test_known_points(self):
+        locator = geo.DistrictLocator.load()
+        self.assertEqual(locator.locate(25.0339, 121.5645), "信義區")   # 台北 101
+        self.assertEqual(locator.locate(25.0478, 121.5170), "中正區")   # 台北車站
+        self.assertEqual(locator.locate(25.1023, 121.5485), "士林區")   # 故宮
+        self.assertIsNone(locator.locate(25.0143, 121.4638))            # 板橋車站
+        self.assertIsNone(locator.locate(None, None))
+
+
+class TestPttHistory(unittest.TestCase):
+    def test_date_from_url_has_year(self):
+        self.assertEqual(
+            ptt.date_from_url("https://www.ptt.cc/bbs/Food/M.1765756800.A.1B2.html"), "2025-12-15")
+        self.assertIsNone(ptt.date_from_url("https://example.com/x"))
+
+    def test_search_page_url(self):
+        self.assertNotIn("page=", ptt.board_search_url("台北"))
+        self.assertTrue(ptt.board_search_url("台北", page=3).endswith("&page=3"))
+
+    def test_backfill_stops_at_one_year_then_increments(self):
+        pages = {1: [post(1, "2026-12-14")], 2: [post(2, "2026-06-01")],
+                 3: [post(3, "2025-11-01")], 4: [post(4, "2025-10-01")]}
+        calls = []
+
+        def fetch(_query, page):
+            calls.append(page)
+            return [dict(p) for p in pages[page]]
+
+        with tempfile.TemporaryDirectory() as tmp:
+            posts, _ = live.collect_ptt(tmp, today=TODAY, fetch=fetch)
+            self.assertEqual(calls, [1, 2, 3])
+            self.assertEqual(len(posts), 2)  # 超過一年的不留
+            calls.clear()
+            live.collect_ptt(tmp, today=TODAY, fetch=fetch)
+            self.assertEqual(calls, [1])     # 第一頁都看過就停
+
+    def test_interrupted_backfill_resumes(self):
+        state = {"broken": True}
+
+        def fetch(_query, page):
+            if page == 2 and state["broken"]:
+                raise urllib.error.URLError("timeout")
+            return [post(page, "2026-12-14" if page == 1 else "2025-01-01")]
+
+        with tempfile.TemporaryDirectory() as tmp:
+            posts, updated = live.collect_ptt(tmp, today=TODAY, fetch=fetch)
+            self.assertEqual((len(posts), updated), (1, None))
+            state["broken"] = False
+            _, updated = live.collect_ptt(tmp, today=TODAY, fetch=fetch)
+            self.assertEqual(updated, "2026-12-15")
+
+
+class TestOsmCache(unittest.TestCase):
+    def test_reuse_then_fall_back_to_stale(self):
+        calls = []
+
+        def good():
+            calls.append("ok")
+            return [{"name": "x"}] * live.OSM_MIN_POIS
+
+        def bad():
+            raise urllib.error.URLError("502")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            with self.assertRaises(OSError):
+                live.collect_osm(tmp, today=TODAY, fetch=bad)
+            live.collect_osm(tmp, today=TODAY, fetch=good)
+            live.collect_osm(tmp, today=date(2026, 12, 20), fetch=good)
+            self.assertEqual(len(calls), 1)  # 7 天內不重抓
+            pois, day = live.collect_osm(tmp, today=date(2027, 1, 5), fetch=bad)
+            self.assertEqual((len(pois), day), (live.OSM_MIN_POIS, "2026-12-15"))
+            _, day = live.collect_osm(tmp, today=date(2027, 1, 5), fetch=lambda: [{"name": "x"}])
+            self.assertEqual(day, "2026-12-15")  # 筆數異常少也不採用
+
+
+class TestMatchingAtScale(unittest.TestCase):
+    def match(self, item, restaurants):
+        return matching.match_items([item], restaurants, build_module.PTT_THRESHOLD)
+
+    def test_branch_tail_only_strips_places(self):
+        self.assertEqual(matching.split_branch("鼎泰豐天母店"), ("鼎泰豐", "天母店"))
+        self.assertEqual(matching.split_branch("漢來海港天母店"), ("漢來海港", "天母店"))
+        self.assertEqual(matching.split_branch("西門麵店"), ("西門麵店", None))
+        self.assertEqual(matching.split_branch("公館現做早餐店"), ("公館現做早餐店", None))
+
+    def test_place_or_dish_only_names_never_match(self):
+        for name, shop in (("西門", "西門麵店"), ("公館", "公館食堂"),
+                           ("煲仔飯", "煲仔飯"), ("北海道旭川", "北海道旭川拉麵")):
+            matched, queue = self.match({"restaurant_name": name}, [place(shop, 1)])
+            self.assertEqual((len(matched), len(queue)), (0, 1), name)
+
+    def test_extra_type_words_still_match(self):
+        self.assertEqual(
+            len(self.match({"restaurant_name": "磐石坊"}, [place("磐石坊印度料理", 1)])[0]), 1)
+
+    def test_same_name_branches_are_not_guessed(self):
+        shops = [place("某某牛排", 1, lat=25.03), place("某某牛排", 2, lat=25.09)]
+        matched, queue = self.match({"restaurant_name": "某某牛排"}, shops)
+        self.assertEqual(matched, [])
+        self.assertEqual(queue[0]["reason"], "ambiguous_branch")
+        shops[0]["district"], shops[1]["district"] = "大安區", "士林區"
+        matched, _ = self.match({"restaurant_name": "某某牛排", "district": "士林區"}, shops)
+        self.assertEqual(matched[0][1]["osm_id"], 2)
+
+    def test_description_is_not_a_branch(self):
+        candidate = extract.extract_candidates("[食記] 台北 祥星記 好吃燒臘便當店", source="ptt")[0]
+        self.assertEqual((candidate["name"], candidate["branch"]), ("祥星記", None))
+
+    def test_neighbouring_osm_shops_with_similar_names_stay_separate(self):
+        shops, report = merge.merge_restaurants([], [place("永和豆漿", 1), place("豆漿", 2),
+                                                     place("永和豆漿", 3)])
+        self.assertEqual(len(shops), 2)
+        self.assertEqual(len(report["merged"]), 1)
+        self.assertEqual(report["possible_duplicates"], [])
+
+
+class TestScoreThreshold(unittest.TestCase):
+    def test_needs_three_distinct_authors(self):
+        posts = [post(n, "2026-12-01") for n in range(3)]
+        self.assertTrue(scoring.score_restaurant({"ptt_posts": posts}, TODAY)["ranked"])
+        self.assertFalse(scoring.score_restaurant({"ptt_posts": posts[:2]}, TODAY)["ranked"])
+        for p in posts:
+            p["author"] = "same"
+        self.assertFalse(scoring.score_restaurant({"ptt_posts": posts}, TODAY)["ranked"])
+
+
+class TestTidyAndOutput(unittest.TestCase):
+    def test_unsafe_website_dropped(self):
+        self.assertIsNone(tidy.safe_url("javascript:alert(1)"))
+        self.assertEqual(tidy.safe_url(" https://example.com "), "https://example.com")
+
+    def test_cuisine_cleanup_and_guess(self):
+        self.assertEqual(tidy.clean_cuisine(["水餃、麵點、滷味", "regional"]), ["餃子", "小吃"])
+        self.assertEqual(tidy.guess_cuisine("老王牛肉麵", "restaurant"), (["牛肉麵"], "name"))
+        self.assertEqual(tidy.guess_cuisine("某某軒", "restaurant"), ([], None))
+
+    def test_live_output(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "restaurants.json"
+            feed = {"blog_articles": [], "ptt_posts": [
+                post(1, "2026-12-01"), post(2, "2026-12-02", "[食記] 台北 沒收錄的店")]}
+            build_module.build(
+                ROOT / "data" / "curated.json", feed, out, Path(tmp) / "queue.json",
+                today=TODAY, osm_pois=[place("測試小店", 7, website="javascript:alert(1)")],
+                live_meta={"osm_updated_at": "2026-12-15"})
+            data = json.loads(out.read_text(encoding="utf-8"))
+        shop = data["restaurants"][0]
+        self.assertEqual((shop["id"], shop["district"]), ("node-7", "大安區"))
+        self.assertNotIn("website", shop)
+        self.assertNotIn("provenance", shop)
+        self.assertNotIn("summary", shop)      # 只有標題時不拿標題充當摘要
+        self.assertFalse(shop["score"]["ranked"])
+        self.assertEqual(len(data["latest_posts"]), 2)
+        self.assertNotIn("restaurant_id", data["latest_posts"][0])
+        self.assertEqual(data["latest_posts"][1]["restaurant_id"], "node-7")
+
+
+if __name__ == "__main__":
+    unittest.main()

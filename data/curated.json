@@ -1,0 +1,19 @@
+{
+  "meta": {
+    "description": "自己策展的餐廳（選配）。--live 建置時與 OSM 合併：同名且 150 公尺內視為同一家，這裡填的欄位優先。",
+    "example": {
+      "id": "my-favorite-noodle",
+      "name": "店名",
+      "branch": null,
+      "district": "大安區",
+      "address": "台北市大安區…",
+      "lat": 25.03,
+      "lng": 121.54,
+      "cuisine": ["牛肉麵"],
+      "tags": ["自己常去"],
+      "community_score": 0.9
+    },
+    "license": "CC BY 4.0"
+  },
+  "restaurants": []
+}

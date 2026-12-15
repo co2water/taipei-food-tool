@@ -1,0 +1,59 @@
+name: Build data & deploy site
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "17 18 * * *"  # 每日 02:17 (Asia/Taipei)
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Run tests
+        run: python -m unittest discover -s tests
+      # 收集結果放在 Actions 快取而不 commit 進 repo：
+      # OSM 滿 7 天才重抓，PTT 只抓新文章；來源失敗時沿用上一版
+      - name: Restore collected data
+        uses: actions/cache/restore@v4
+        with:
+          path: data/.cache
+          key: collected-${{ github.run_id }}
+          restore-keys: collected-
+      - name: Build data
+        # 選配：--rss-url <部落格 RSS>、--map-place-ids（需 GOOGLE_PLACES_API_KEY）、
+        # --summarize llm（需 LLM_API_KEY / LLM_MODEL），secrets 以 env 傳入
+        run: python -m pipeline.build --live
+      - name: Save collected data
+        uses: actions/cache/save@v4
+        with:
+          path: data/.cache
+          key: collected-${{ github.run_id }}
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

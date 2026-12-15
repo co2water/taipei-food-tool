@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+<title>範例 Atom 部落格</title>
+<entry>
+  <title>[範例] 範例咖啡甜點</title>
+  <link rel="alternate" href="https://example.com/cafe"/>
+  <published>2026-12-05T10:00:00+08:00</published>
+  <summary>咖啡香，甜點好吃。</summary>
+</entry>
+</feed>

@@ -1,0 +1,58 @@
+{
+  "bbox": [
+    24.96,
+    121.45,
+    25.21,
+    121.67
+  ],
+  "city": "台北市",
+  "google_places_byok": {
+    "enabled": true,
+    "note": "使用者在瀏覽器填自己的 key（localStorage），repo 不保存 key 與回傳資料"
+  },
+  "llm": {
+    "mode": "extractive",
+    "note": "預設 extractive 零成本；llm 為 OpenAI-compatible BYOK，key 只放環境變數 LLM_API_KEY（另需 LLM_MODEL，LLM_BASE_URL 可選）；ollama 需 OLLAMA_MODEL，OLLAMA_HOST 預設 http://localhost:11434。勿把 key 寫入此檔。",
+    "cache_dir": "data/.cache"
+  },
+  "matching": {
+    "blog_threshold": 0.85,
+    "ptt_threshold": 0.93
+  },
+  "scoring": {
+    "freshness_half_life_days": 180,
+    "weights": {
+      "blog": 0.55,
+      "community": 0.25,
+      "ptt": 0.2
+    }
+  },
+  "sources": {
+    "dcard": {
+      "enabled": false,
+      "mode": "link-out-only",
+      "note": "協議禁止自動蒐集，僅外連搜尋與人工投稿連結"
+    },
+    "osm": {
+      "enabled": true,
+      "refresh": "weekly"
+    },
+    "ptt": {
+      "board": "Food",
+      "categories": [
+        "食記",
+        "心得",
+        "推薦"
+      ],
+      "delay_seconds": 2.0,
+      "enabled": true
+    },
+    "rss": {
+      "days": 365,
+      "enabled": true,
+      "feeds": [
+        "https://example.com/feed.xml"
+      ]
+    }
+  }
+}

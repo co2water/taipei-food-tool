@@ -1,0 +1,50 @@
+{
+  "meta": {
+    "description": "離線範例 OSM/Overpass 回應（sample），示範合併去重：一筆與 seed 重複應合併、一筆同名遠距分店應保留、一筆全新店應新增。內容為虛構示範。",
+    "license": "OSM 資料採 ODbL，須標註來源。"
+  },
+  "elements": [
+    {
+      "type": "node",
+      "id": 900001,
+      "lat": 25.05215,
+      "lon": 121.52085,
+      "tags": {
+        "name": "範例拉麵",
+        "amenity": "restaurant",
+        "cuisine": "ramen;japanese",
+        "phone": "+886-2-0000-0001",
+        "opening_hours": "Mo-Su 11:00-21:00",
+        "addr:city": "台北市",
+        "addr:district": "中山區",
+        "addr:street": "範例街",
+        "addr:housenumber": "2號"
+      }
+    },
+    {
+      "type": "node",
+      "id": 900002,
+      "lat": 25.0931,
+      "lon": 121.5262,
+      "tags": {
+        "name": "範例拉麵",
+        "amenity": "restaurant",
+        "cuisine": "ramen",
+        "addr:full": "台北市士林區範例路99號"
+      }
+    },
+    {
+      "type": "way",
+      "id": 900003,
+      "center": {"lat": 25.0339, "lon": 121.5435},
+      "tags": {
+        "name": "範例壽司",
+        "amenity": "restaurant",
+        "cuisine": "sushi;japanese",
+        "phone": "+886-2-0000-0003",
+        "opening_hours": "Tu-Su 12:00-22:00",
+        "addr:full": "台北市大安區範例路88號"
+      }
+    }
+  ]
+}

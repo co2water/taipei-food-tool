@@ -1,0 +1,17 @@
+name: 餐廳校正
+description: 餐廳資訊錯誤（搬遷、歇業、標籤誤標、分店混淆）
+title: "[校正] 店名（分店）"
+labels: ["data-correction"]
+body:
+  - type: input
+    id: restaurant
+    attributes: {label: 店名與分店}
+    validations: {required: true}
+  - type: textarea
+    id: correction
+    attributes: {label: 正確資訊, description: 哪裡錯了、正確的是什麼}
+    validations: {required: true}
+  - type: input
+    id: source
+    attributes: {label: 來源連結, description: 官方頁面或可查證的公開連結}
+    validations: {required: true}

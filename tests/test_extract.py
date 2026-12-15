@@ -1,0 +1,180 @@
+import unittest
+
+from pipeline import extract
+
+
+def top(title, body="", source="blog"):
+    candidates = extract.extract_candidates(title, body, source=source)
+    return candidates[0] if candidates else None
+
+
+class TestPttTitles(unittest.TestCase):
+    def test_district_slash_name_branch(self):
+        cand = top("[食記] 南港/島語自助餐廳 台北漢來店", source="ptt")
+        self.assertEqual(cand["name"], "島語自助餐廳")
+        self.assertEqual(cand["branch"], "台北漢來店")
+        self.assertEqual(cand["district"], "南港區")
+        self.assertEqual(cand["rule"], "ptt_title")
+
+    def test_bracket_district_short(self):
+        cand = top("[食記] 【信義】範例壽司", source="ptt")
+        self.assertEqual(cand["name"], "範例壽司")
+        self.assertEqual(cand["district"], "信義區")
+
+    def test_name_branch_space(self):
+        cand = top("[食記] 範例麻辣火鍋 大安店", source="ptt")
+        self.assertEqual(cand["name"], "範例麻辣火鍋")
+        self.assertEqual(cand["branch"], "大安店")
+
+    def test_quoted_title(self):
+        candidates = extract.extract_candidates("[心得] 「範例拉麵」排隊心得", source="ptt")
+        self.assertEqual(len(candidates), 1)
+        self.assertEqual(candidates[0]["name"], "範例拉麵")
+        self.assertEqual(candidates[0]["rule"], "quoted_title")
+        self.assertGreaterEqual(candidates[0]["confidence"], 0.85)
+
+
+class TestRssTitles(unittest.TestCase):
+    def test_bracket_prefix_pipe(self):
+        cand = top("【台北美食】範例咖啡｜松山區甜點推薦")
+        self.assertEqual(cand["name"], "範例咖啡")
+        self.assertEqual(cand["district"], "松山區")
+        self.assertEqual(cand["rule"], "rss_title")
+
+    def test_name_dash_district(self):
+        cand = top("範例牛肉麵-萬華區老店")
+        self.assertEqual(cand["name"], "範例牛肉麵")
+        self.assertEqual(cand["district"], "萬華區")
+
+    def test_branch_paren_then_descriptor(self):
+        cand = top("【松山美食】範例咖啡（松山店）甜點")
+        self.assertEqual(cand["name"], "範例咖啡")
+        self.assertEqual(cand["branch"], "松山店")
+
+
+class TestBodyExtraction(unittest.TestCase):
+    def test_labeled(self):
+        cand = top("週末去吃了一家餐廳", "店名：範例小館\n地址：台北市大安區範例路1號")
+        self.assertEqual(cand["name"], "範例小館")
+        self.assertEqual(cand["rule"], "labeled")
+        self.assertGreaterEqual(cand["confidence"], 0.9)
+
+    def test_address_neighbor(self):
+        cand = top("美食分享", "範例食堂位於台北市中山區範例街2號，湯頭濃郁")
+        self.assertEqual(cand["name"], "範例食堂")
+        self.assertEqual(cand["rule"], "address_neighbor")
+        self.assertEqual(cand["district"], "中山區")
+
+    def test_extract_address(self):
+        self.assertEqual(
+            extract.extract_address("地址：台北市大安區範例路1號，電話 02-0000"),
+            "台北市大安區範例路1號",
+        )
+        self.assertIsNone(extract.extract_address("沒有地址"))
+
+
+class TestStopwords(unittest.TestCase):
+    def test_marketing_only_title(self):
+        self.assertEqual(extract.extract_candidates("台北必吃火鍋推薦"), [])
+
+    def test_district_cuisine_only(self):
+        self.assertEqual(extract.extract_candidates("[食記] 台北火鍋", source="ptt"), [])
+        self.assertEqual(extract.extract_candidates("[請益] 大安區好吃的火鍋", source="ptt"), [])
+
+    def test_sentence_title_not_name(self):
+        candidates = extract.extract_candidates(
+            "週末去吃了一家餐廳", "店名：範例小館", source="blog")
+        self.assertEqual([c["name"] for c in candidates], ["範例小館"])
+
+
+class TestAttachExtraction(unittest.TestCase):
+    def test_existing_name_kept(self):
+        items = [{"title": "【台北美食】別的店｜x", "restaurant_name": "既有店名",
+                  "source": "blog"}]
+        extracted, no_name = extract.attach_extraction(items)
+        self.assertEqual(extracted, 0)
+        self.assertEqual(no_name, [])
+        self.assertEqual(items[0]["restaurant_name"], "既有店名")
+        self.assertEqual(items[0]["extraction_rule"], "existing")
+
+    def test_extract_and_fill_fields(self):
+        items = [{"title": "[食記] 萬華/範例牛肉麵", "source": "ptt", "summary": "好吃"}]
+        extracted, no_name = extract.attach_extraction(items)
+        self.assertEqual(extracted, 1)
+        self.assertEqual(no_name, [])
+        self.assertEqual(items[0]["restaurant_name"], "範例牛肉麵")
+        self.assertEqual(items[0]["district"], "萬華區")
+        self.assertTrue(items[0]["extraction_candidates"])
+
+    def test_no_name_goes_to_queue_list(self):
+        items = [{"title": "台北必吃火鍋推薦", "source": "blog", "summary": "整理"}]
+        extracted, no_name = extract.attach_extraction(items)
+        self.assertEqual(extracted, 0)
+        self.assertEqual(len(no_name), 1)
+        self.assertIsNone(items[0]["restaurant_name"])
+        self.assertEqual(items[0]["extraction_candidates"], [])
+
+    def test_candidates_sorted_by_confidence(self):
+        candidates = extract.extract_candidates(
+            "「範例咖啡」下午茶", "店名：範例咖啡", source="blog")
+        confidences = [c["confidence"] for c in candidates]
+        self.assertEqual(confidences, sorted(confidences, reverse=True))
+        self.assertEqual(candidates[0]["rule"], "labeled")
+
+
+class TestRealPttTitles(unittest.TestCase):
+    """2026-12-14 PTT Food 版實測標題格式（修正前台北兩篇皆抽不到）。"""
+
+    def test_taipei_district_space_tokens(self):
+        cand = top("[食記] 台北大安 濟南鮮湯包 總店 好吃合菜 老皮嫩豆腐", source="ptt")
+        self.assertEqual(cand["name"], "濟南鮮湯包")
+        self.assertEqual(cand["branch"], "總店")
+        self.assertEqual(cand["district"], "大安區")
+
+    def test_taipei_district_dash(self):
+        cand = top("[食記] 台北大安—印渡風情｜師大商圈二十年老字號", source="ptt")
+        self.assertEqual(cand["name"], "印渡風情")
+        self.assertEqual(cand["district"], "大安區")
+
+    def test_taipei_district_name(self):
+        cand = top("[食記] 台北 中山 雞家莊 必比登老台菜三味雞", source="ptt")
+        self.assertEqual(cand["name"], "雞家莊")
+        self.assertEqual(cand["district"], "中山區")
+
+    def test_foreign_name_tokens(self):
+        cand = top("[食記] 台北 Restaurant 12", source="ptt")
+        self.assertEqual(cand["name"], "Restaurant 12")
+
+    def test_mall_and_station_segments_skipped(self):
+        cand = top("[食記] 台北燒肉。信義新光三越A4-樂軒松阪亭", source="ptt")
+        self.assertEqual(cand["name"], "樂軒松阪亭")
+        cand = top("[食記] 台北。中山國中站-貓下去民生早午餐", source="ptt")
+        self.assertEqual(cand["name"], "貓下去民生早午餐")
+
+    def test_branch_tail_no_space(self):
+        cand = top("[食記] 島語大巨蛋店", source="ptt")
+        self.assertEqual(cand["name"], "島語")
+        self.assertEqual(cand["branch"], "大巨蛋店")
+
+
+class TestTaipeiScope(unittest.TestCase):
+    def test_taipei(self):
+        self.assertEqual(extract.classify_taipei_scope("[食記] 台北大安 某店"), "taipei")
+        self.assertEqual(extract.classify_taipei_scope("[食記] 台北燒肉。某店"), "taipei")
+
+    def test_outside(self):
+        for title in (
+            "[食記] 桃園市中壢區。Pairrrrrr Cafe",
+            "[食記] 曼谷 鐵道旁咖啡店-JACK Rails Slow Bar",
+            "[食記] [新竹] 珍記教堂米粉湯 ～台北30年老店",
+            "[食記] 高雄.鼓山 - 丹丹漢堡",
+            "[食記] 國泰航空CX443 TPE台北-HKG香港 A321neo",
+        ):
+            self.assertEqual(extract.classify_taipei_scope(title), "outside", title)
+
+    def test_unknown_not_guessed(self):
+        self.assertEqual(extract.classify_taipei_scope("[食記] 島語大巨蛋店"), "unknown")
+
+
+if __name__ == "__main__":
+    unittest.main()

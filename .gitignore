@@ -1,0 +1,14 @@
+__pycache__/
+*.pyc
+.venv/
+.env
+config.json
+data/review-queue.json
+.DS_Store
+data/.cache/
+.env.*
+!.env.example
+site/data/restaurants.json
+*.egg-info/
+dist/
+build/

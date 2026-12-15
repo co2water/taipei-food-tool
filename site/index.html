@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>台北餐廳地圖｜PTT 食記與店家資料</title>
+<meta name="description" content="台北市 12 區的餐廳、咖啡店與小吃，附 PTT 美食版近一年食記連結。資料每日更新，開放原始碼。">
+<meta property="og:title" content="台北餐廳地圖｜PTT 食記與店家資料">
+<meta property="og:description" content="台北市 12 區的餐廳、咖啡店與小吃，附 PTT 美食版近一年食記連結。">
+<meta property="og:type" content="website">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230f6b57'/%3E%3Cpath d='M6 15h20a10 10 0 0 1-20 0z' fill='%23fff'/%3E%3Cpath d='M12 5v6M16 4v7M20 5v6' stroke='%23fff' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E">
+<!-- 地圖元件由 CDN 載入；載入失敗時列表仍可用 -->
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha384-sHL9NAb7lN7rfvG5lfHpm643Xkcjzp4jFvuavGOndn6pjVqS6ny56CAt3nsEVT4H" crossorigin="anonymous">
+<link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.css" integrity="sha384-pmjIAcz2bAn0xukfxADbZIb3t8oRT9Sv0rvO+BR5Csr6Dhqq+nZs59P0pPKQJkEV" crossorigin="anonymous">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="masthead">
+  <h1>台北餐廳地圖</h1>
+  <p id="facts" class="facts">台北市 12 區的店家資料與 PTT 美食版食記</p>
+</header>
+
+<form class="controls" id="controls" role="search" aria-label="搜尋與篩選">
+  <input id="search" type="search" placeholder="店名、菜系或路名" aria-label="搜尋店名、菜系或路名" autocomplete="off">
+  <select id="district" aria-label="行政區"><option value="">全部行政區</option></select>
+  <select id="cuisine" aria-label="菜系"><option value="">全部菜系</option></select>
+  <select id="sort" aria-label="排序">
+    <option value="score">食記優先</option>
+    <option value="recent">最新食記</option>
+    <option value="name">依店名</option>
+  </select>
+  <label class="check"><input type="checkbox" id="posts-only"> 有食記</label>
+  <label class="check"><input type="checkbox" id="fav-only"> 已收藏</label>
+  <div class="views" role="group" aria-label="檢視方式">
+    <button type="button" data-view="list" aria-pressed="true">列表</button>
+    <button type="button" data-view="map" aria-pressed="false">地圖</button>
+    <button type="button" data-view="both" aria-pressed="false">並排</button>
+  </div>
+</form>
+
+<div class="layout" data-view="list">
+  <main>
+    <p id="status" class="status" role="status">載入中…</p>
+    <ul id="shops" class="shops"></ul>
+    <button id="more" type="button" class="more" hidden></button>
+  </main>
+  <section id="map-wrap" class="map-wrap" aria-label="餐廳地圖" hidden>
+    <div id="map"></div>
+    <p id="map-note" class="note"></p>
+  </section>
+  <aside>
+    <section id="ranking" aria-labelledby="ranking-title">
+      <h2 id="ranking-title">排行榜</h2>
+      <ol id="ranking-list"></ol>
+      <p id="ranking-note" class="note"></p>
+    </section>
+    <section aria-labelledby="latest-title">
+      <h2 id="latest-title">PTT 最新台北食記</h2>
+      <ul id="latest" class="posts"></ul>
+      <button id="latest-more" type="button" class="text-button" hidden>顯示更多食記</button>
+    </section>
+    <details>
+      <summary>用自己的 Google 金鑰看評分</summary>
+      <p class="note">選填。金鑰只存在這個瀏覽器，用來即時向 Google 查詢評分與最多 5 則評論。請在 Google Cloud 為金鑰設定網址限制。</p>
+      <label for="google-key">Google Places API 金鑰</label>
+      <input id="google-key" type="password" autocomplete="off">
+      <div class="row">
+        <button id="save-key" type="button">儲存</button>
+        <button id="clear-key" type="button">清除</button>
+      </div>
+      <p id="key-status" class="note" role="status"></p>
+    </details>
+  </aside>
+</div>
+
+<dialog id="detail" aria-labelledby="detail-title">
+  <button id="detail-close" type="button" class="close" aria-label="關閉">✕</button>
+  <div id="detail-content"></div>
+</dialog>
+
+<footer>
+  <p>店家資料 © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap 貢獻者</a>（ODbL），由志工維護，可能有歇業或搬遷未更新的店，出發前請再確認。</p>
+  <p>PTT 食記著作權屬原作者，本站只列標題、日期、作者 ID、推文數與連結。作者或店家要求移除，請<a href="https://github.com/co2water/taipei-food-tool/issues/new/choose">開 Issue</a>。</p>
+  <p><a href="https://github.com/co2water/taipei-food-tool">原始碼（MIT）</a> · <a href="https://github.com/co2water/taipei-food-tool/blob/main/docs/DATA_POLICY.md">資料政策</a> · <a href="data/restaurants.json">下載資料</a></p>
+</footer>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha384-cxOPjt7s7Iz04uaHJceBmS+qpjv2JkIHNVcuOrM+YHwZOmJGBXI00mdUXEq65HTH" crossorigin="anonymous" defer></script>
+<script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js" integrity="sha384-eXVCORTRlv4FUUgS/xmOyr66XBVraen8ATNLMESp92FKXLAMiKkerixTiBvXriZr" crossorigin="anonymous" defer></script>
+<script src="app.js" defer></script>
+</body>
+</html>

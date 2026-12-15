@@ -1,0 +1,90 @@
+{
+  "blog_articles": [
+    {
+      "branch": "大安店",
+      "date": "2026-11-20",
+      "district": "大安區",
+      "restaurant_name": "範例麻辣火鍋",
+      "source": "範例部落格",
+      "summary": "範例文字：麻辣火鍋湯頭濃郁，鴨血新鮮好吃，適合聚餐。每人約 NT$800，服務親切，值得回訪。",
+      "title": "[範例] 範例麻辣火鍋大安店食記",
+      "url": "https://example.com/sample-hotpot-review"
+    },
+    {
+      "date": "2026-12-01",
+      "district": "中山區",
+      "restaurant_name": "範例拉麵",
+      "source": "範例部落格",
+      "summary": "範例文字：拉麵湯頭濃郁，叉燒多汁，必點溏心蛋。排隊等太久是缺點，一碗 280 元。",
+      "title": "[範例] 範例拉麵排隊心得",
+      "url": "https://example.com/sample-ramen-review"
+    },
+    {
+      "date": "2026-12-05",
+      "district": "士林區",
+      "restaurant_name": "不存在的範例餐廳",
+      "source": "範例部落格",
+      "summary": "範例文字：這篇示範低信心對應，應該進人工審核佇列而不是自動歸戶。",
+      "title": "[範例] 對應不到的文章（應進審核佇列）",
+      "url": "https://example.com/sample-unmatched"
+    },
+    {
+      "date": "2026-12-08",
+      "source": "範例部落格",
+      "summary": "範例文字：咖啡香濃，甜點好吃，適合下午茶。店名抽取示範：標題無 restaurant_name 欄位。",
+      "title": "【台北美食】範例咖啡｜松山區甜點推薦",
+      "url": "https://example.com/sample-cafe-review"
+    },
+    {
+      "date": "2026-12-09",
+      "source": "範例部落格",
+      "summary": "範例文字：這篇標題只有行銷詞、抽不到店名，應進審核佇列而不是亂猜。",
+      "title": "台北必吃火鍋推薦",
+      "url": "https://example.com/sample-no-name"
+    }
+  ],
+  "meta": {
+    "description": "離線範例 feed（sample），供 build --sample 示範對應、評分與摘要。內容為虛構示範文字，不是真實食記。"
+  },
+  "ptt_posts": [
+    {
+      "author": "sample_user",
+      "boo": 3,
+      "branch": "大安店",
+      "date": "2026-11-25",
+      "district": "大安區",
+      "push": 42,
+      "push_count": 42,
+      "restaurant_name": "範例麻辣火鍋",
+      "source": "ptt",
+      "summary": "範例：PTT 食記摘要由工具自寫，不轉載原文。",
+      "title": "[食記] 範例麻辣火鍋 大安店",
+      "url": "https://www.ptt.cc/bbs/Food/M.0000000000.A.000.html"
+    },
+    {
+      "author": "sample_user2",
+      "boo": 5,
+      "branch": "台北漢來店",
+      "date": "2026-12-10",
+      "district": "南港區",
+      "push": 88,
+      "push_count": 88,
+      "restaurant_name": "島語自助餐廳",
+      "source": "ptt",
+      "summary": "範例：吃到飽種類多，訂位熱門。摘要為示範文字。",
+      "title": "[食記] 島語自助餐廳 台北漢來店",
+      "url": "https://www.ptt.cc/bbs/Food/M.0000000001.A.000.html"
+    },
+    {
+      "author": "sample_user3",
+      "boo": 1,
+      "date": "2026-12-11",
+      "push": 30,
+      "push_count": 30,
+      "source": "ptt",
+      "summary": "範例：牛肉麵湯頭好。店名抽取示範：PTT 標題地區/店名格式。",
+      "title": "[食記] 萬華/範例牛肉麵",
+      "url": "https://www.ptt.cc/bbs/Food/M.0000000002.A.000.html"
+    }
+  ]
+}

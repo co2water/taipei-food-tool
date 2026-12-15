@@ -1,0 +1,12 @@
+name: Bug 回報
+description: 程式錯誤或建置失敗
+title: "[bug] "
+labels: ["bug"]
+body:
+  - type: textarea
+    id: what
+    attributes: {label: 發生什麼事, description: 指令、錯誤訊息、預期結果}
+    validations: {required: true}
+  - type: input
+    id: env
+    attributes: {label: 環境, description: "OS 與 Python 版本（python3 --version）"}
