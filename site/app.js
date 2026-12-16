@@ -96,20 +96,18 @@ function applyFilters() {
 }
 
 function shopRow(r) {
-  const meta = [
-    esc(r.district), esc(kindText(r)),
-    r.price ? `<span class="nowrap">${esc(priceText(r.price))}</span>` : "",
-    esc(r.address ? shortAddress(r) : ""),
-  ].filter(Boolean);
+  const kind = [r.district, kindText(r)].filter(Boolean).join(" · ");
   const side = [
     isRanked(r) ? `<b>${esc(scoreText(r))}</b>` : "",
-    r._posts ? `<span class="posts-count">${r._posts} 篇食記</span>` : "",
-    state.favorites.has(r.id) ? "已收藏" : "",
-  ].filter(Boolean).join("<br>");
+    r._posts ? `<b class="nowrap">${r._posts} 篇食記</b>` : "",
+    state.favorites.has(r.id) ? '<span class="nowrap">已收藏</span>' : "",
+  ].join("");
   return `<li><button type="button" class="shop" data-id="${esc(r.id)}">
     <span class="shop-name">${esc(title(r))}${r.sample ? ' <span class="sample">範例</span>' : ""}</span>
-    <span class="shop-meta">${meta.join(" · ") || "尚無分類與地址"}</span>
-    <span class="shop-side">${side}</span></button></li>`;
+    <span class="shop-meta">${esc(kind) || "尚無分類"}</span>
+    ${r.address ? `<span class="shop-meta">${esc(shortAddress(r))}</span>` : ""}
+    ${r.price || side ? `<span class="shop-foot"><span class="nowrap">${esc(priceText(r.price))}</span><span class="shop-side">${side}</span></span>` : ""}
+  </button></li>`;
 }
 
 function renderList() {
@@ -159,10 +157,10 @@ function renderMap() {
     state.map.fitBounds(L.latLngBounds(placed.map((r) => [r.lat, r.lng])), { padding: [24, 24], maxZoom: 16, animate: false });
   } else state.map.setView(TAIPEI_CENTER, 12);
   state.layer.addLayers(placed.map((r) => L.circleMarker([r.lat, r.lng], {
-    radius: r._posts ? 10 : 8, weight: 2, color: "#fff", fillOpacity: 1, fillColor: r._posts ? "#b3261e" : "#0f6b57",
+    radius: r._posts ? 10 : 7, weight: 2, color: "#fff", fillOpacity: 1, fillColor: r._posts ? "#0066cc" : "#6e6e73",
   }).bindTooltip(esc(title(r))).on("click", () => openDetail(r.id))));
   const missing = state.list.length - placed.length;
-  $("map-note").textContent = `紅點有食記，綠點還沒有。${missing ? `另有 ${num(missing)} 家沒有座標，只在列表中。` : ""}`;
+  $("map-note").textContent = `藍點有食記，灰點還沒有。${missing ? `另有 ${num(missing)} 家沒有座標，只在列表中。` : ""}`;
 }
 
 function setView(view) {
@@ -187,6 +185,10 @@ function postMeta(p) {
 const postTitle = (p) => String(p.title || "").replace(/^\s*\[[^\]]*\]\s*/, "") || p.title;
 const postLink = (p) => `<a href="${esc(safeUrl(p.url))}" target="_blank" rel="noopener">${esc(postTitle(p))}</a>`;
 
+/* 金額不拆行 */
+const postNote = (p, place) => [esc(postMeta(p)), esc(place || ""),
+  p.price ? `<span class="nowrap">${esc(priceText(p.price))}</span>` : ""].filter(Boolean).join(" · ");
+
 function renderSide() {
   const ranked = state.shops.filter(isRanked).sort(SORTS.score).slice(0, 10);
   const samples = (r) => (r.score ? r.score.samples : 0);
@@ -194,7 +196,7 @@ function renderSide() {
     .sort((a, b) => samples(b) - samples(a) || SORTS.score(a, b)).slice(0, 10);
   const min = state.meta.min_articles || 3;
   $("ranking-list").innerHTML = top.map((r) =>
-    `<li><button type="button" data-id="${esc(r.id)}">${esc(title(r))}　<span class="note">${ranked.length ? esc(scoreText(r)) : `${samples(r)} 位作者`}</span></button></li>`).join("");
+    `<li><button type="button" data-id="${esc(r.id)}"><span>${esc(title(r))}</span><span class="note">${ranked.length ? esc(scoreText(r)) : `${samples(r)} 位作者`}</span></button></li>`).join("");
   $("ranking-title").textContent = ranked.length ? "排行榜" : "最多作者寫過";
   $("ranking-note").textContent = ranked.length
     ? `近一年有 ${min} 位以上不同作者寫過才計分，依 PTT 推文與站長評分計算。部落格多為好評，只計人數、不計分。`
@@ -209,7 +211,7 @@ function renderLatest() {
   $("latest-title").textContent = narrowed ? `符合條件的食記（${num(state.posts.length)} 篇）` : "最新台北食記";
   $("latest").innerHTML = state.posts.slice(0, state.latestShown).map((p) => {
     const shop = state.byId.get(p.restaurant_id);
-    return `<li>${postLink(p)}<p class="note">${esc([postMeta(p), p.district, priceText(p.price)].filter(Boolean).join(" · "))}</p>${shop
+    return `<li>${postLink(p)}<p class="note">${postNote(p, p.district)}</p>${shop
       ? `<button type="button" class="text-button" data-id="${esc(shop.id)}">看店家：${esc(title(shop))}</button>` : ""}</li>`;
   }).join("") || '<li class="note">沒有符合的食記。</li>';
   $("latest-more").hidden = state.latestShown >= state.posts.length;
@@ -277,7 +279,7 @@ function detailHtml(r) {
     ${(s.signature_items || []).length ? `<p>招牌：${s.signature_items.map(esc).join("、")}</p>` : ""}
     ${(s.price_mentions || []).length ? `<p>食記提到的價格：${s.price_mentions.map((p) => `NT$${esc(p)}`).join("、")}</p>` : ""}
     <h3>食記</h3>
-    ${posts.length ? `<ul class="posts">${posts.map((p) => `<li>${postLink(p)}<p class="note">${esc([postMeta(p), priceText(p.price)].filter(Boolean).join(" · "))}</p></li>`).join("")}</ul>
+    ${posts.length ? `<ul class="posts">${posts.map((p) => `<li>${postLink(p)}<p class="note">${postNote(p)}</p></li>`).join("")}</ul>
       ${isRanked(r) ? "" : `<p class="note">不同作者滿 ${state.meta.min_articles || 3} 位才計分，資料累積中。</p>`}`
     : "<p>近一年收錄的 PTT 與部落格裡，沒有找到這家店的食記。</p>"}
     <div class="row">

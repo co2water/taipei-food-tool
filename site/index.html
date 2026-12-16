@@ -9,7 +9,9 @@
 <meta property="og:description" content="台北市 12 區的餐廳、咖啡店與小吃，附 PTT 美食版與美食部落格近一年的食記連結。">
 <meta property="og:type" content="website">
 <meta name="color-scheme" content="light dark">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230f6b57'/%3E%3Cpath d='M6 15h20a10 10 0 0 1-20 0z' fill='%23fff'/%3E%3Cpath d='M12 5v6M16 4v7M20 5v6' stroke='%23fff' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230066cc'/%3E%3Cpath d='M6 15h20a10 10 0 0 1-20 0z' fill='%23fff'/%3E%3Cpath d='M12 5v6M16 4v7M20 5v6' stroke='%23fff' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E">
 <!-- 地圖元件由 CDN 載入；載入失敗時列表仍可用 -->
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha384-sHL9NAb7lN7rfvG5lfHpm643Xkcjzp4jFvuavGOndn6pjVqS6ny56CAt3nsEVT4H" crossorigin="anonymous">
 <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.css" integrity="sha384-pmjIAcz2bAn0xukfxADbZIb3t8oRT9Sv0rvO+BR5Csr6Dhqq+nZs59P0pPKQJkEV" crossorigin="anonymous">
@@ -36,8 +38,8 @@
     <option value="recent">最新食記</option>
     <option value="name">依店名</option>
   </select>
-  <label class="check"><input type="checkbox" id="posts-only"> 有食記</label>
-  <label class="check"><input type="checkbox" id="fav-only"> 已收藏</label>
+  <label class="check"><input type="checkbox" id="posts-only"><span>有食記</span></label>
+  <label class="check"><input type="checkbox" id="fav-only"><span>已收藏</span></label>
   <div class="views" role="group" aria-label="檢視方式">
     <button type="button" data-view="list" aria-pressed="true">列表</button>
     <button type="button" data-view="map" aria-pressed="false">地圖</button>
