@@ -19,9 +19,9 @@ from pathlib import Path
 
 if __package__ in (None, ""):  # 允許 python3 pipeline/build.py 直接執行
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-    from pipeline import extract, geo, locate, matching, merge, placeid, scoring, summarize, tidy
+    from pipeline import extract, geo, locate, matching, merge, placeid, prices, scoring, summarize, tidy
 else:
-    from . import extract, geo, locate, matching, merge, placeid, scoring, summarize, tidy
+    from . import extract, geo, locate, matching, merge, placeid, prices, scoring, summarize, tidy
 
 ROOT = Path(__file__).resolve().parent.parent
 BLOG_THRESHOLD = 0.85
@@ -105,6 +105,9 @@ def build(seed_path, feed, out_path, queue_path, today=None, osm_pois=None,
     extracted_blog, no_name_blog = extract.attach_extraction(blog_items)
     extracted_ptt, no_name_ptt = extract.attach_extraction(ptt_items)
     for item in ptt_items:
+        price = prices.extract(item.get("title"), "")  # PTT 只有標題
+        if price:
+            item["price"] = price
         if not item.get("district"):
             found = locate.district_in_title(item.get("title"))
             if found:
@@ -170,6 +173,7 @@ def build(seed_path, feed, out_path, queue_path, today=None, osm_pois=None,
             restaurant["summary"]["sponsored_suspected"] = any(
                 item.get("sponsored") for item in items)
         restaurant["score"] = scoring.score_restaurant(restaurant, today=today)
+        restaurant["price"] = prices.for_restaurant(restaurant)
 
     output = {
         "meta": {

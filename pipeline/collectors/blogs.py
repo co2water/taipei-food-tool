@@ -2,7 +2,7 @@
 
 合規原則（見 docs/DATA_POLICY.md）：
 - 來源清單在 data/blogs.json，逐站看過 robots.txt 與轉載聲明才加入；每次抓取前再查一次 robots.txt。
-- 內文只在記憶體中用來找店家事實（地址、電話、是否業配），不保存、不輸出。
+- 內文只在記憶體中用來找店家事實（地址、電話、每人費用、是否業配），不保存、不輸出。
 - 每個請求間隔 2 秒；第一次回溯一年，之後只抓新文章。
 """
 from __future__ import annotations
@@ -19,13 +19,14 @@ from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
 from html import unescape
 
-from .. import addresses
+from .. import addresses, prices
 from ..extract import classify_taipei_scope
 
 USER_AGENT = "taipei-food-tool/0.1 (+https://github.com/co2water/taipei-food-tool)"
 DELAY_SECONDS = 2.0
 PAGE_SIZE = 100
 MAX_PAGES = 15
+FACTS_VERSION = 2  # derive() 抽取的欄位有增減時加一，快取會重新回溯一年
 TAIPEI_TZ = timezone(timedelta(hours=8))
 CONTENT_TAG = "{http://purl.org/rss/1.0/modules/content/}encoded"
 
@@ -106,6 +107,9 @@ def derive(title, url, day, body, blog, categories=()):
         phones = addresses.find_phones(text)
         if len(phones) == 1:  # 多個電話時分不出哪一個是這家店的
             post["phone"] = phones[0]
+        price = prices.extract(title, text)
+        if price:
+            post["price"] = price
     return post
 
 

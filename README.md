@@ -63,12 +63,13 @@ uvx --from git+https://github.com/co2water/taipei-food-tool taipei-food-mcp --ht
 
 | 工具 | 用途 |
 |---|---|
-| `search_restaurants` | 依店名、路名、行政區、菜系或座標附近找店 |
+| `search_restaurants` | 依店名、路名、行政區、菜系、每人費用或座標附近找店 |
 | `get_restaurant` | 一家店的地址、電話、營業時間、地圖與食記連結 |
-| `search_food_posts` | 找近一年食記，含地圖還沒收錄的店；可分來源、排除疑似業配 |
+| `search_food_posts` | 找近一年食記，含地圖還沒收錄的店；可分來源、每人費用、排除疑似業配 |
 | `list_options` | 行政區、菜系、來源清單與資料日期 |
 
 可以這樣問：「永康街附近 500 公尺有什麼牛肉麵？」「最近一個月信義區有哪些新食記，不要業配。」
+「信義區每人 500 以下的火鍋有哪些？」
 
 MCP 只回傳標題、事實與連結，不含食記內文。`TAIPEI_FOOD_DATA` 可指向自己的 `restaurants.json`（網址或路徑）。
 
@@ -84,6 +85,7 @@ pipeline/            Python 資料管線（標準函式庫，零依賴）
   live.py            真實建置的收集流程：快取、增量、失敗沿用上一版
   geo.py             由座標判定行政區
   addresses.py       地址與電話的抽取、門牌比對
+  prices.py          每人費用的判讀與推估
   locate.py          用現有店名比對標題，以電話、門牌、行政區佐證
   tidy.py            菜系整理、穩定 id、輸出精簡檔
   extract.py         店名抽取（PTT/RSS 標題與內文規則、停用詞防護、信心分數）
@@ -197,6 +199,19 @@ python3 -m pipeline.build --fetch-osm --fetch-ptt --rss-url <RSS> --summarize ol
 - 每家店有固定網址（例如 `#node-123456`），可以直接分享。
 - 收藏只存在瀏覽器 localStorage。
 
+## 每人費用
+
+分三級：500 元以下、501–3,000 元、超過 3,000 元。依序採用下列來源，詳情頁會寫明是哪一種：
+
+1. 站長在 `data/curated.json` 填的 `price_per_person`。
+2. 食記寫明的單人花費（人均、每人、吃到飽、無菜單套餐），顯示金額；多篇取中位數。
+3. 食記列出的餐點價格，只推估級距。合菜、熱炒等多人分食的店，以及落在 500 元附近的，不推估。
+4. 早餐、手搖飲、便當等店型與平價連鎖品牌，推估 500 元以下。
+
+都沒有就是「價位未取得」，篩選時不列出，並顯示少列了幾家。規則在 `pipeline/prices.py`，
+資料檔存有實際金額，要改級距只需改 `LOW_MAX`、`MID_MAX` 和前端的 `PRICE_TIERS`。
+只抽取金額，不保存內文。Google 的價位資料依條款不能保存，所以沒有使用。
+
 ## 真實資料怎麼來（`--live`）
 
 - **店家**：Overpass 查詢台北市行政區域內的餐廳、咖啡店、速食、酒吧。滿 7 天才重抓；
@@ -206,7 +221,7 @@ python3 -m pipeline.build --fetch-osm --fetch-ptt --rss-url <RSS> --summarize ol
 - **快取**放在 `data/.cache/`，不進 repo；GitHub Actions 用 actions/cache 保存。
 - **自己策展的店**寫在 `data/curated.json`，欄位會優先於 OSM；`community_score`（0–1）計入評分。
 - **部落格**：來源在 `data/blogs.json`，目前 6 個。第一次回溯一年（共二十多個請求），之後只抓新文章。
-  內文只在記憶體裡找地址、電話、是否業配，用完即丟。每次抓取前都重查 robots.txt，
+  內文只在記憶體裡找地址、電話、每人費用、是否業配，用完即丟。每次抓取前都重查 robots.txt，
   一旦不允許就停用該站並移除它的文章。新增來源的條件、看過但排除的站也寫在同一個檔案。
   `--rss-url <RSS>` 可另外臨時加入其他 RSS。
 
@@ -233,6 +248,7 @@ python3 -m pipeline.build --fetch-osm --fetch-ptt --rss-url <RSS> --summarize ol
 
 - 食記約兩成能自動對到地圖上的店：多數是 OSM 還沒收錄那家店，其餘是標題沒寫店名。
   對不到的仍可在網站搜尋，或用 MCP 的 `search_food_posts` 找到。
+- 約四分之一的店有每人費用，其中九成以上是由店型推估的 500 元以下；超過 500 元的多半只在食記裡找得到。
 - 業配判斷靠關鍵字與部落格自己的分類，會有漏判。
 - PTT 列表頁只有標題和推文數，所以沒有內文摘要；推文數是推減噓，不是分開的推與噓。
 - 目前多數店家還沒滿 3 位作者，排行榜可能是空的。

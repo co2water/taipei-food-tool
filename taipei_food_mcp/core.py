@@ -28,6 +28,10 @@ MAX_LIMIT = 50
 ATTRIBUTION = "店家資料 © OpenStreetMap contributors (ODbL)；食記著作權屬原作者，引用時請附原文連結。"
 
 
+PRICE_TIERS = {"low": "500 元以下", "mid": "501–3000 元", "high": "超過 3000 元"}
+PRICE_BASIS = {"stated": "食記寫明", "menu": "由食記的餐點價格推估", "type": "由店型或連鎖品牌推估", "curated": "站長填寫"}
+
+
 class FoodError(ValueError):
     """查詢條件有誤；訊息會直接回給 agent，要說明怎麼改。"""
 
@@ -165,6 +169,16 @@ def _posts_of(r):
     return sorted(r.get("articles", []) + r.get("ptt_posts", []), key=lambda p: p.get("date", ""), reverse=True)
 
 
+def _price(price):
+    if not price:
+        return None
+    out = {"tier": price["tier"], "range": PRICE_TIERS[price["tier"]], "basis": PRICE_BASIS[price["basis"]],
+           "estimated": price["basis"] in ("menu", "type")}
+    if price.get("amount"):
+        out["about_twd"] = price["amount"]
+    return out
+
+
 def _post(p):
     out = {"title": _clean(p.get("title")), "url": p.get("url"), "date": p.get("date"),
            "source": "PTT 美食版" if p.get("source") == "ptt" else _clean(p.get("source"), 40)}
@@ -178,6 +192,8 @@ def _post(p):
     for key in ("district", "address"):
         if p.get(key):
             out[key] = _clean(p[key], 80)
+    if p.get("price"):
+        out["price_per_person"] = _price(p["price"])
     if p.get("restaurant_id"):
         out["restaurant_id"] = p["restaurant_id"]
     return out
@@ -194,6 +210,7 @@ def _shop(r, distance=None):
         out["address"] = _clean(r["address"], 120)
     if distance is not None:
         out["distance_m"] = round(distance)
+    out["price_per_person"] = _price(r.get("price"))
     out["review_posts"] = len(posts)
     out["review_authors"] = score.get("samples", 0)
     if score.get("ranked"):
@@ -211,7 +228,7 @@ def _envelope(store, index, **body):
 
 
 def search_restaurants(store, query="", district=None, cuisine=None, latitude=None, longitude=None,
-                       radius_m=800, with_reviews_only=False, limit=10):
+                       radius_m=800, with_reviews_only=False, limit=10, price=None):
     index = store.index()
     district, cuisine, words, limit = index.district(district), index.cuisine(cuisine), _words(query), _limit(limit)
     if (latitude is None) != (longitude is None):
@@ -221,7 +238,9 @@ def search_restaurants(store, query="", district=None, cuisine=None, latitude=No
         raise FoodError("座標不在台北市附近。本資料只涵蓋台北市，請確認 latitude 約 25.0、longitude 約 121.5。")
     if near and not 50 <= radius_m <= 10_000:
         raise FoodError("radius_m 請給 50 到 10000 公尺。")
-    found = []
+    if price is not None and price not in PRICE_TIERS:
+        raise FoodError("price 只能是 low（500 元以下）、mid（501–3000 元）或 high（超過 3000 元）。")
+    found, unpriced = [], 0
     for r in index.shops:
         if district and r.get("district") != district or cuisine and cuisine not in r.get("cuisine", ()):
             continue
@@ -237,12 +256,18 @@ def search_restaurants(store, query="", district=None, cuisine=None, latitude=No
             away = distance_m(latitude, longitude, r["lat"], r["lng"])
             if away > radius_m:
                 continue
+        if price:
+            if not r.get("price"):
+                unpriced += 1
+                continue
+            if r["price"]["tier"] != price:
+                continue
         authors = (r.get("score") or {}).get("samples", 0)
         filled = sum(bool(r.get(k)) for k in ("cuisine", "opening_hours", "address", "phone", "website"))
         order = (away,) if near else (-authors, -posts, bool(r.get("chain")), -filled)
         found.append((order, r["id"], r, away))
     found.sort(key=lambda f: f[:2])
-    body = {"total": len(found), "restaurants": [_shop(r, away) for _o, _i, r, away in found[:limit]]}
+    body = {"total": len(found), **({"excluded_price_unknown": unpriced} if price else {}), "restaurants": [_shop(r, away) for _o, _i, r, away in found[:limit]]}
     if not found:
         body["hint"] = "沒有符合的店。很多店 OpenStreetMap 沒收錄，可改用 search_food_posts 找食記，或放寬條件。"
     return _envelope(store, index, **body)
@@ -269,13 +294,15 @@ def get_restaurant(store, restaurant_id):
 
 
 def search_food_posts(store, query="", district=None, source="all", since_days=365,
-                      exclude_sponsored=False, limit=10, today=None):
+                      exclude_sponsored=False, limit=10, price=None, today=None):
     index = store.index()
     district, words, limit = index.district(district), _words(query), _limit(limit)
     if source not in ("all", "ptt", "blog"):
         raise FoodError("source 只能是 all、ptt 或 blog。")
     if not 1 <= since_days <= 365:
         raise FoodError("since_days 請給 1 到 365；資料只保留近一年。")
+    if price is not None and price not in PRICE_TIERS:
+        raise FoodError("price 只能是 low（500 元以下）、mid（501–3000 元）或 high（超過 3000 元）。")
     oldest = ((today or date.today()) - timedelta(days=since_days)).isoformat()
     found = []
     for p in index.posts:
@@ -284,6 +311,8 @@ def search_food_posts(store, query="", district=None, source="all", since_days=3
         if source != "all" and (p.get("source") == "ptt") != (source == "ptt"):
             continue
         if exclude_sponsored and p.get("sponsored"):
+            continue
+        if price and (p.get("price") or {}).get("tier") != price:
             continue
         text = fold(" ".join(str(p.get(k) or "") for k in ("title", "address", "district", "source", "author")))
         if all(w in text for w in words):
@@ -303,4 +332,7 @@ def list_options(store):
         cuisines={k: index.cuisines[k] for k in index._ranked(index.cuisines)},
         post_sources=[{"name": "PTT 美食版", "posts": ptt}]
         + [{"name": b["name"], "url": b["url"], "posts": b["posts"]} for b in index.meta.get("blogs", [])],
+        price_per_person={k: {"range": v, "restaurants": sum((r.get("price") or {}).get("tier") == k for r in index.shops),
+                              "posts": sum((p.get("price") or {}).get("tier") == k for p in index.posts)}
+                          for k, v in PRICE_TIERS.items()},
         restaurants_updated=index.meta.get("osm_updated_at"), site=SITE)

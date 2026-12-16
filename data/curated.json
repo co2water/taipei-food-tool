@@ -11,7 +11,8 @@
       "lng": 121.54,
       "cuisine": ["牛肉麵"],
       "tags": ["自己常去"],
-      "community_score": 0.9
+      "community_score": 0.9,
+      "price_per_person": 250
     },
     "license": "CC BY 4.0"
   },

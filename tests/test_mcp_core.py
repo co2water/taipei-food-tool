@@ -13,17 +13,18 @@ PAYLOAD = {
     "meta": {"ptt_updated_at": "2026-12-15", "blogs": [{"name": "甲", "url": "https://a.example/", "posts": 1}]},
     "restaurants": [
         {"id": "node-1", "name": "阿明牛肉麵", "district": "大安區", "cuisine": ["牛肉麵"], "lat": 25.03, "lng": 121.54,
-         "address": "臺北市大安區永康街1號", "opening_hours": "Mo-Su 11:00-21:00",
+         "address": "臺北市大安區永康街1號", "price": {"tier": "mid", "basis": "stated", "amount": 600}, "opening_hours": "Mo-Su 11:00-21:00",
          "articles": [{"title": "好吃\u200b的\n麵" + "長" * 300, "url": "https://a.example/1", "date": "2026-12-01", "source": "甲",
                        "sponsored": True}],
          "score": {"overall": None, "samples": 1, "ranked": False}},
-        {"id": "node-2", "name": "某某咖啡", "district": "士林區", "cuisine": ["咖啡"], "lat": 25.09, "lng": 121.52},
+        {"id": "node-2", "name": "某某咖啡", "district": "士林區", "cuisine": ["咖啡"], "price": {"tier": "low", "basis": "type"}, "lat": 25.09, "lng": 121.52},
         {"id": "node-3", "name": "無座標小館", "district": "大安區"}],
     "latest_posts": [
         {"title": "[食記] 台北 阿明", "url": "https://www.ptt.cc/x", "date": "2026-12-10", "source": "ptt",
          "author": "u", "push_count": 5},
         {"title": "【東門】阿明", "url": "https://a.example/1", "date": "2026-10-01", "source": "甲",
-         "district": "大安區", "sponsored": True, "restaurant_id": "node-1"}]}
+         "district": "大安區", "sponsored": True, "restaurant_id": "node-1",
+         "price": {"tier": "mid", "basis": "stated", "amount": 600}}]}
 
 
 def store():
@@ -56,6 +57,22 @@ class TestSearch(unittest.TestCase):
         result = core.search_restaurants(self.store, latitude=25.031, longitude=121.54)
         self.assertEqual([r["id"] for r in result["restaurants"]], ["node-1"])
         self.assertAlmostEqual(result["restaurants"][0]["distance_m"], 111, delta=2)
+
+    def test_price(self):
+        result = core.search_restaurants(self.store, price="mid")
+        self.assertEqual([r["id"] for r in result["restaurants"]], ["node-1"])
+        self.assertEqual(result["excluded_price_unknown"], 1)
+        price = result["restaurants"][0]["price_per_person"]
+        self.assertEqual((price["about_twd"], price["estimated"]), (600, False))
+        cheap = core.search_restaurants(self.store, price="low")["restaurants"][0]["price_per_person"]
+        self.assertTrue(cheap["estimated"])
+        self.assertNotIn("about_twd", cheap)
+        unknown = core.get_restaurant(self.store, "node-3")["restaurant"]
+        self.assertIsNone(unknown["price_per_person"])
+        posts = core.search_food_posts(self.store, price="mid", today=date(2026, 12, 15))["posts"]
+        self.assertEqual([p["url"] for p in posts], ["https://a.example/1"])
+        with self.assertRaisesRegex(core.FoodError, "500"):
+            core.search_restaurants(self.store, price="cheap")
 
     def test_errors_say_what_is_allowed(self):
         for kw, text in (({"district": "板橋區"}, "大安區"), ({"cuisine": "法國菜"}, "牛肉麵"),

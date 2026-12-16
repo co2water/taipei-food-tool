@@ -107,6 +107,15 @@ class TestFetch(unittest.TestCase):
             self.assertEqual([s["updated_at"] for s in status], ["2026-12-16", "2026-12-15"])
             self.assertIn("https://b.example/2025-12-15", [p["url"] for p in posts])
 
+            # 抽取欄位改版時要重新回溯一年，而不是只抓增量
+            mode["fail"], version = False, blogs.FACTS_VERSION
+            blogs.FACTS_VERSION += 1
+            try:
+                posts, _ = live.collect_blogs(tmp, date(2026, 12, 16), path, fetch)
+            finally:
+                blogs.FACTS_VERSION = version
+            self.assertIn("https://blog.example/2025-12-16", [p["url"] for p in posts])
+
             def refused(_blog, _since):
                 raise blogs.RobotsDisallowed("x")
             self.assertEqual(live.collect_blogs(tmp, TODAY, path, refused)[0], [])

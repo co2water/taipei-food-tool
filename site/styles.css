@@ -28,7 +28,7 @@ ul, ol { list-style: none; }
 h1 { font-size: 2rem; line-height: 1.2; letter-spacing: .02em; }
 .facts { margin-top: 6px; font-size: 1rem; font-variant-numeric: tabular-nums; }
 
-.facts span { white-space: nowrap; }
+.facts span, .nowrap { white-space: nowrap; }
 
 .controls {
   display: flex; flex-wrap: wrap; gap: 8px 10px; align-items: center; padding-block: 10px;
@@ -121,7 +121,7 @@ footer { border-top: 1px solid var(--line); padding-block: 20px 36px; color: var
   .masthead, .controls, .layout, footer { padding-inline: 14px; }
   .controls { position: static; }
   .controls { gap: 8px; }
-  .controls select { flex: 1 1 28%; min-width: 0; padding-inline: 6px; }
+  .controls select { flex: 1 1 40%; min-width: 0; padding-inline: 6px; }
   .check { gap: 4px; }
   .views button { padding-inline: 9px; }
   input[type="search"] { flex-basis: 100%; }

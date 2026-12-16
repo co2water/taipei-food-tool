@@ -104,13 +104,13 @@ def collect_blogs(cache_dir, today=None, config=BLOGS_PATH, fetch=blogs.fetch_po
     for blog in json.loads(Path(config).read_text(encoding="utf-8"))["blogs"]:
         old = cached.get(blog["host"]) or {"fetched_at": None, "posts": []}
         since = oldest
-        if old["fetched_at"]:
+        if old["fetched_at"] and old.get("facts") == blogs.FACTS_VERSION:
             last = date.fromisoformat(old["fetched_at"]) - timedelta(days=BLOG_OVERLAP_DAYS)
             since = max(oldest, last.isoformat())
-        posts, fetched_at = {p["url"]: p for p in old["posts"]}, old["fetched_at"]
+        posts, fetched_at, facts = {p["url"]: p for p in old["posts"]}, old["fetched_at"], old.get("facts")
         try:
             posts.update({p["url"]: p for p in fetch(blog, since)})
-            fetched_at = today.isoformat()
+            fetched_at, facts = today.isoformat(), blogs.FACTS_VERSION
         except blogs.RobotsDisallowed:
             print(f"{blog['host']} 的 robots.txt 已不允許抓取，停用並移除其文章", file=sys.stderr)
             posts, fetched_at = {}, None
@@ -119,7 +119,7 @@ def collect_blogs(cache_dir, today=None, config=BLOGS_PATH, fetch=blogs.fetch_po
                   f"沿用 {fetched_at or '空'} 的資料", file=sys.stderr)
         kept = sorted((p for p in posts.values() if p["date"] >= oldest),
                       key=lambda p: p["date"], reverse=True)
-        collected[blog["host"]] = {"fetched_at": fetched_at, "posts": kept}
+        collected[blog["host"]] = {"fetched_at": fetched_at, "facts": facts, "posts": kept}
         kept_all += [dict(p) for p in kept]
         status.append({"name": blog["name"], "url": f"https://{blog['host']}/",
                        "updated_at": fetched_at,

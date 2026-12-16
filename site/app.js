@@ -27,7 +27,7 @@ function readFavorites() {
 }
 
 const state = {
-  meta: {}, shops: [], byId: new Map(), latest: [], posts: [], favorites: readFavorites(),
+  meta: {}, shops: [], byId: new Map(), latest: [], posts: [], unpriced: 0, favorites: readFavorites(),
   view: "list", list: [], shown: PAGE, latestShown: LATEST_PAGE, map: null, layer: null, mapped: null,
 };
 
@@ -35,6 +35,18 @@ const title = (r) => `${r.name}${r.branch && !r.name.includes(r.branch) ? `（${
 const postsOf = (r) => [...(r.articles || []), ...(r.ptt_posts || [])];
 const isRanked = (r) => Boolean(r.score && r.score.ranked && typeof r.score.overall === "number");
 const scoreText = (r) => `${(r.score.overall * 5).toFixed(1)} / 5`;
+const PRICE_TIERS = { low: "500 元以下", mid: "501–3,000 元", high: "超過 3,000 元" };
+/* 食記寫明或自己填的顯示金額；其他只有級距，並標明是推估 */
+function priceText(price) {
+  if (!price) return "";
+  return price.amount ? `每人約 ${num(price.amount)} 元` : `每人 ${PRICE_TIERS[price.tier]}（推估）`;
+}
+const PRICE_BASIS = {
+  stated: "取自食記寫的單人花費，實際依點餐與時段而定",
+  menu: "由食記列出的餐點價格推估",
+  type: "由店型或連鎖品牌推估",
+  curated: "站長填寫",
+};
 const kindText = (r) => (r.cuisine || []).join("、");
 const shortAddress = (r) => r.address.replace(/^\d{3,6}\s*/, "").replace(/^[台臺]北市/, "").replace(r.district || "", "");
 
@@ -60,18 +72,22 @@ function applyFilters() {
   const words = $("search").value.trim().split(/\s+/).map(fold).filter(Boolean);
   const district = $("district").value;
   const cuisine = $("cuisine").value;
+  const price = $("price").value;
+  const priceOk = (x) => !price || (x.price && x.price.tier === price);
   const favOnly = $("fav-only").checked;
   const postsOnly = $("posts-only").checked;
-  state.list = state.shops.filter((r) =>
+  const matched = state.shops.filter((r) =>
     (!district || r.district === district)
     && (!cuisine || (r.cuisine || []).includes(cuisine))
     && (!favOnly || state.favorites.has(r.id))
     && (!postsOnly || r._posts)
-    && words.every((w) => r._text.includes(w))
-  ).sort(SORTS[$("sort").value]);
+    && words.every((w) => r._text.includes(w)));
+  state.list = matched.filter(priceOk).sort(SORTS[$("sort").value]);
+  // 沒有價位的店占多數，篩選時要說明少列了多少
+  state.unpriced = price ? matched.filter((r) => !r.price).length : 0;
   state.shown = PAGE;
   // 食記清單跟著搜尋與行政區走：很多店 OSM 沒收錄，只找得到食記
-  state.posts = state.latest.filter((p) => (!district || p.district === district)
+  state.posts = state.latest.filter((p) => (!district || p.district === district) && priceOk(p)
     && words.every((w) => p._text.includes(w)));
   state.latestShown = LATEST_PAGE;
   renderList();
@@ -80,7 +96,11 @@ function applyFilters() {
 }
 
 function shopRow(r) {
-  const meta = [r.district, kindText(r), r.address && shortAddress(r)].filter(Boolean).join(" · ");
+  const meta = [
+    esc(r.district), esc(kindText(r)),
+    r.price ? `<span class="nowrap">${esc(priceText(r.price))}</span>` : "",
+    esc(r.address ? shortAddress(r) : ""),
+  ].filter(Boolean);
   const side = [
     isRanked(r) ? `<b>${esc(scoreText(r))}</b>` : "",
     r._posts ? `<span class="posts-count">${r._posts} 篇食記</span>` : "",
@@ -88,15 +108,17 @@ function shopRow(r) {
   ].filter(Boolean).join("<br>");
   return `<li><button type="button" class="shop" data-id="${esc(r.id)}">
     <span class="shop-name">${esc(title(r))}${r.sample ? ' <span class="sample">範例</span>' : ""}</span>
-    <span class="shop-meta">${esc(meta || "尚無分類與地址")}</span>
+    <span class="shop-meta">${meta.join(" · ") || "尚無分類與地址"}</span>
     <span class="shop-side">${side}</span></button></li>`;
 }
 
 function renderList() {
   const total = state.list.length;
-  $("status").textContent = `${num(total)} 家`;
+  $("status").textContent = `${num(total)} 家${state.unpriced
+    ? `，另有 ${num(state.unpriced)} 家價位未取得，沒有列出` : ""}`;
   $("shops").innerHTML = total ? state.list.slice(0, state.shown).map(shopRow).join("")
-    : '<li class="empty">找不到符合的店。換個關鍵字，或清掉行政區、菜系的條件再試一次。</li>';
+    : state.posts.length ? `<li class="empty">地圖上沒有符合的店，但有 ${num(state.posts.length)} 篇<a href="#latest-title">符合條件的食記</a>。</li>`
+    : '<li class="empty">找不到符合的店。換個關鍵字，或清掉行政區、菜系、每人費用的條件再試一次。</li>';
   const rest = total - state.shown;
   $("more").hidden = rest <= 0;
   $("more").textContent = `再顯示 ${Math.min(PAGE, rest)} 家（還有 ${num(rest)} 家）`;
@@ -187,7 +209,7 @@ function renderLatest() {
   $("latest-title").textContent = narrowed ? `符合條件的食記（${num(state.posts.length)} 篇）` : "最新台北食記";
   $("latest").innerHTML = state.posts.slice(0, state.latestShown).map((p) => {
     const shop = state.byId.get(p.restaurant_id);
-    return `<li>${postLink(p)}<p class="note">${esc([postMeta(p), p.district].filter(Boolean).join(" · "))}</p>${shop
+    return `<li>${postLink(p)}<p class="note">${esc([postMeta(p), p.district, priceText(p.price)].filter(Boolean).join(" · "))}</p>${shop
       ? `<button type="button" class="text-button" data-id="${esc(shop.id)}">看店家：${esc(title(shop))}</button>` : ""}</li>`;
   }).join("") || '<li class="note">沒有符合的食記。</li>';
   $("latest-more").hidden = state.latestShown >= state.posts.length;
@@ -232,6 +254,7 @@ function detailHtml(r) {
   const siteLabel = site.replace(/^https?:\/\/(www\.)?/i, "").replace(/\/$/, "").slice(0, 60);
   const facts = [
     ["地址", esc(r.address || (r.district ? `台北市${r.district}（詳細地址未登錄）` : "未登錄"))],
+    ["每人費用", r.price ? `${esc(priceText(r.price).replace(/^每人 ?/, ""))}<br><span class="note">${PRICE_BASIS[r.price.basis]}</span>` : "價位未取得"],
     r.opening_hours && ["營業時間", esc(hoursText(r.opening_hours))],
     phone && ["電話", `<a href="tel:${esc(phone.replace(/[^\d+]/g, ""))}">${esc(phone)}</a>`],
     site && ["網站", `<a href="${esc(site)}" target="_blank" rel="noopener nofollow">${esc(siteLabel)}</a>`],
@@ -254,7 +277,7 @@ function detailHtml(r) {
     ${(s.signature_items || []).length ? `<p>招牌：${s.signature_items.map(esc).join("、")}</p>` : ""}
     ${(s.price_mentions || []).length ? `<p>食記提到的價格：${s.price_mentions.map((p) => `NT$${esc(p)}`).join("、")}</p>` : ""}
     <h3>食記</h3>
-    ${posts.length ? `<ul class="posts">${posts.map((p) => `<li>${postLink(p)}<p class="note">${esc(postMeta(p))}</p></li>`).join("")}</ul>
+    ${posts.length ? `<ul class="posts">${posts.map((p) => `<li>${postLink(p)}<p class="note">${esc([postMeta(p), priceText(p.price)].filter(Boolean).join(" · "))}</p></li>`).join("")}</ul>
       ${isRanked(r) ? "" : `<p class="note">不同作者滿 ${state.meta.min_articles || 3} 位才計分，資料累積中。</p>`}`
     : "<p>近一年收錄的 PTT 與部落格裡，沒有找到這家店的食記。</p>"}
     <div class="row">
@@ -332,7 +355,7 @@ async function init() {
 
   let timer;
   $("search").addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(applyFilters, 150); });
-  ["district", "cuisine", "sort", "fav-only", "posts-only"].forEach((id) => $(id).addEventListener("change", applyFilters));
+  ["district", "cuisine", "price", "sort", "fav-only", "posts-only"].forEach((id) => $(id).addEventListener("change", applyFilters));
   $("controls").addEventListener("submit", (e) => { e.preventDefault(); applyFilters(); });
   $("more").addEventListener("click", () => {
     const from = state.shown;
@@ -343,6 +366,11 @@ async function init() {
   $("latest-more").addEventListener("click", () => { state.latestShown += LATEST_PAGE * 2; renderLatest(); });
   document.querySelectorAll(".views button").forEach((b) => b.addEventListener("click", () => setView(b.dataset.view)));
   document.querySelector(".layout").addEventListener("click", (e) => {
+    if (e.target.closest('a[href="#latest-title"]')) {  // 網址的 # 保留給店家，這裡只捲動
+      e.preventDefault();
+      $("latest-title").scrollIntoView({ block: "start" });
+      return;
+    }
     const target = e.target.closest("[data-id]");
     if (target) openDetail(target.dataset.id);
   });
