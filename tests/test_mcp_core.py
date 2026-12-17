@@ -18,7 +18,8 @@ PAYLOAD = {
                        "sponsored": True}],
          "score": {"overall": None, "samples": 1, "ranked": False}},
         {"id": "node-2", "name": "某某咖啡", "district": "士林區", "cuisine": ["咖啡"], "price": {"tier": "low", "basis": "type"}, "lat": 25.09, "lng": 121.52},
-        {"id": "node-3", "name": "無座標小館", "district": "大安區"}],
+        {"id": "node-3", "name": "無座標小館", "district": "大安區",
+         "michelin": {"award": "bib", "year": 2026, "names": ["No Map"]}}],
     "latest_posts": [
         {"title": "[食記] 台北 阿明", "url": "https://www.ptt.cc/x", "date": "2026-12-10", "source": "ptt",
          "author": "u", "push_count": 5},
@@ -52,6 +53,17 @@ class TestSearch(unittest.TestCase):
         self.assertEqual(self.ids(cuisine="咖啡"), ["node-2"])
         self.assertEqual(self.ids(with_reviews_only=True), ["node-1"])
         self.assertEqual(self.ids(limit=1), ["node-1"])
+
+    def test_michelin(self):
+        self.assertEqual(self.ids(michelin="any"), ["node-3"])
+        self.assertEqual(self.ids(michelin="bib", query="nomap"), ["node-3"])  # 指南用的店名也搜得到
+        self.assertEqual(self.ids(michelin="star"), [])
+        self.assertEqual(core.search_restaurants(self.store, michelin="bib")["restaurants"][0]["michelin"],
+                         {"award": "必比登推介", "guide_year": 2026})
+        self.assertNotIn("michelin", core.search_restaurants(self.store, query="咖啡")["restaurants"][0])
+        self.assertEqual(core.list_options(self.store)["michelin"]["必比登推介"], 1)
+        with self.assertRaises(core.FoodError):
+            self.ids(michelin="plate")
 
     def test_nearby(self):
         result = core.search_restaurants(self.store, latitude=25.031, longitude=121.54)

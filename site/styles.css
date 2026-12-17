@@ -6,6 +6,7 @@
   --ink: #1d1d1f; --muted: #6e6e73; --line: #e0e0e0; --control-line: #d2d2d7;
   --link: #0066cc; --focus: #0071e3; --fill: #0066cc; --on-fill: #fff;
   --selected: #1d1d1f; --on-selected: #fff; --track: #e8e8ed;
+  --award: #b3261e;
   --round-button: rgb(210 210 215 / .64); --frost: rgb(255 255 255 / .8);
   --card: 18px; --pill: 9999px;
   --gutter: max(24px, calc(50% - 600px));
@@ -16,6 +17,7 @@
     --ink: #f5f5f7; --muted: #a1a1a6; --line: #38383b; --control-line: #48484b;
     --link: #2997ff; --focus: #2997ff;
     --selected: #f5f5f7; --on-selected: #1d1d1f; --track: #2a2a2c;
+    --award: #ff8a80;
     --round-button: rgb(72 72 75 / .8); --frost: rgb(0 0 0 / .8);
   }
 }
@@ -54,15 +56,16 @@ input[type="search"], input[type="password"], select, .check span {
 input[type="search"], input[type="password"] { padding: 8px 20px; -webkit-appearance: none; appearance: none; }
 ::placeholder { color: var(--muted); opacity: 1; }
 input[type="search"] {
-  flex: 1 1 220px; min-width: 0; padding-left: 42px; background-repeat: no-repeat; background-position: 17px center;
+  flex: 1 1 150px; min-width: 0; padding-left: 42px; background-repeat: no-repeat; background-position: 17px center;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%2386868b' stroke-width='1.7' stroke-linecap='round'%3E%3Ccircle cx='6.7' cy='6.7' r='5'/%3E%3Cpath d='m10.5 10.5 4 4'/%3E%3C/svg%3E");
 }
 select, .check span { font-size: 14px; cursor: pointer; }
 select {
-  padding: 8px 32px 8px 16px; -webkit-appearance: none; appearance: none; text-overflow: ellipsis;
-  background-repeat: no-repeat; background-position: right 14px center;
+  field-sizing: content; padding: 8px 30px 8px 15px; -webkit-appearance: none; appearance: none; text-overflow: ellipsis;
+  background-repeat: no-repeat; background-position: right 13px center;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' fill='none' stroke='%2386868b' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m1 1 4 4 4-4'/%3E%3C/svg%3E");
 }
+#michelin { max-width: 168px; }
 option { background-color: var(--surface); color: var(--ink); }
 .check { position: relative; }
 .check input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
@@ -71,7 +74,7 @@ option { background-color: var(--surface); color: var(--ink); }
 /* 正在生效的條件：藍框加粗 */
 .check input:checked + span { border-color: var(--focus); box-shadow: inset 0 0 0 1px var(--focus); color: var(--link); }
 #district:has(option:checked:not([value=""])), #cuisine:has(option:checked:not([value=""])),
-#price:has(option:checked:not([value=""])) { border-color: var(--focus); box-shadow: inset 0 0 0 1px var(--focus); }
+#price:has(option:checked:not([value=""])), #michelin:has(option:checked:not([value=""])) { border-color: var(--focus); box-shadow: inset 0 0 0 1px var(--focus); }
 
 .views { display: flex; margin-left: auto; padding: 3px; border-radius: var(--pill); background: var(--track); }
 .views button { min-height: 38px; padding: 6px 16px; font-size: 14px; background: none; color: var(--ink); }
@@ -104,7 +107,8 @@ button:active, .link-button:active { transform: scale(.95); }
 #map { height: calc(100vh - 150px); min-height: 340px; border: 1px solid var(--line); border-radius: var(--card); z-index: 0; background: var(--surface); }
 #map-note { margin-top: 8px; }
 
-.status { padding-bottom: 12px; font-variant-numeric: tabular-nums; }
+.status-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0 14px; min-height: 32px; margin-bottom: 6px; }
+.status { font-variant-numeric: tabular-nums; }
 .shops { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr)); gap: 16px; }
 .shops:empty { display: none; }
 .shop, .empty, aside > * { background: var(--surface); border: 1px solid var(--line); border-radius: var(--card); }
@@ -112,6 +116,9 @@ button:active, .link-button:active { transform: scale(.95); }
 .shop:active { transform: scale(.98); }
 .shop-name { font-weight: 600; line-height: 1.35; overflow-wrap: anywhere; }
 .shop-meta { margin-top: 3px; color: var(--muted); font-size: 14px; overflow-wrap: anywhere; }
+/* 米其林獎項：紅色只用在這裡，文字本身就說明獎項 */
+.award { align-self: flex-start; margin-top: 6px; color: var(--award); font-size: 14px; font-weight: 600; white-space: nowrap; }
+dd .award { font-size: 17px; }
 .shop-foot { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 12px; margin-top: auto; padding-top: 12px; font-size: 14px; }
 .shop-foot b { font-weight: 600; }
 .shop-side { display: flex; flex-wrap: wrap; gap: 2px 10px; }
@@ -175,6 +182,12 @@ footer { display: grid; gap: 8px; padding: 28px var(--gutter) 56px; border-top: 
   display: grid; place-items: center; border: 2px solid #fff; border-radius: 50%; background: #1d1d1f; color: #fff;
   font-weight: 600; font-variant-numeric: tabular-nums;
 }
+.pin {
+  display: grid; place-items: center; border: 2px solid #fff; border-radius: var(--pill); background: #b3261e; color: #fff;
+  font-size: 12px; font-weight: 600; line-height: 1; white-space: nowrap;
+}
+.pin.bib, .pin.selected { border-color: #b3261e; background: #fff; color: #b3261e; }
+.pin.selected { border-width: 1px; font-weight: 400; }
 .leaflet-container { font: inherit; font-size: 14px; }
 .leaflet-container a { color: #0066cc; }
 .leaflet-tooltip { border: 0; border-radius: 8px; box-shadow: none; background: #1d1d1f; color: #fff; padding: 6px 12px; font-size: 14px; }
@@ -188,7 +201,7 @@ footer { display: grid; gap: 8px; padding: 28px var(--gutter) 56px; border-top: 
 @media (max-width: 860px) {
   :root { --gutter: 16px; }
   .controls { position: static; }
-  .controls select { flex: 1 1 40%; min-width: 0; font-size: 16px; }
+  .controls select { flex: 1 1 40%; min-width: 0; max-width: none; font-size: 16px; }
   input[type="search"] { flex-basis: 100%; }
   .layout, .layout[data-view="both"] { grid-template-columns: minmax(0, 1fr); padding-top: 20px; padding-bottom: 48px; }
   .layout[data-view="both"] .map-wrap { order: -1; }

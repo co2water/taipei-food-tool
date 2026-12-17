@@ -47,6 +47,23 @@ const PRICE_BASIS = {
   type: "由店型或連鎖品牌推估",
   curated: "站長填寫",
 };
+/* 獎項由高到低；tag 是地圖上的短標籤 */
+const MICHELIN = {
+  star3: { label: "米其林三星", tag: "★★★", rank: 5 },
+  star2: { label: "米其林二星", tag: "★★", rank: 4 },
+  star1: { label: "米其林一星", tag: "★", rank: 3 },
+  bib: { label: "必比登推介", tag: "必比登", rank: 2 },
+  selected: { label: "米其林入選", tag: "入選", rank: 1 },
+};
+const awardOf = (r) => (r.michelin && MICHELIN[r.michelin.award]) || null;
+const awardKind = (r) => (r.michelin.award.startsWith("star") ? "star" : r.michelin.award);
+const awardOk = (r, want) => !want || Boolean(awardOf(r) && (want === "any" || awardKind(r) === want));
+const awardBadge = (r) => {
+  const award = awardOf(r);
+  if (!award) return "";
+  const stars = awardKind(r) === "star" ? `<span aria-hidden="true">${award.tag}</span> ` : "";
+  return `<span class="award ${awardKind(r)}">${stars}${award.label}</span>`;
+};
 const kindText = (r) => (r.cuisine || []).join("、");
 const shortAddress = (r) => r.address.replace(/^\d{3,6}\s*/, "").replace(/^[台臺]北市/, "").replace(r.district || "", "");
 
@@ -54,7 +71,8 @@ function prepare(r) {
   const posts = postsOf(r);
   r._posts = posts.length;
   r._latest = posts.reduce((max, p) => ((p.date || "") > max ? p.date : max), "");
-  r._text = fold([r.name, r.branch, r.district, r.address, ...(r.cuisine || []), ...(r.tags || [])].join(" "));
+  r._text = fold([r.name, r.branch, r.district, r.address, ...(r.cuisine || []), ...(r.tags || []),
+    ...(r.michelin ? [awardOf(r) && awardOf(r).label, "米其林", ...(r.michelin.names || [])] : [])].join(" "));
   // 沒有食記的店：資料越完整越前面，連鎖店往後放
   r._info = [(r.cuisine || []).length, r.opening_hours, r.address, r.phone, r.website]
     .filter(Boolean).length - (r.chain ? 3 : 0);
@@ -64,6 +82,7 @@ const newer = (a, b) => (a._latest < b._latest ? 1 : a._latest > b._latest ? -1 
 const SORTS = {
   score: (a, b) => (isRanked(b) ? b.score.overall : -1) - (isRanked(a) ? a.score.overall : -1)
     || b._posts - a._posts || newer(a, b) || b._info - a._info || a._order - b._order,
+  michelin: (a, b) => (awardOf(b) ? awardOf(b).rank : 0) - (awardOf(a) ? awardOf(a).rank : 0) || SORTS.score(a, b),
   recent: (a, b) => newer(a, b) || b._info - a._info || a._order - b._order,
   name: (a, b) => a._order - b._order,
 };
@@ -73,12 +92,14 @@ function applyFilters() {
   const district = $("district").value;
   const cuisine = $("cuisine").value;
   const price = $("price").value;
+  const michelin = $("michelin").value;
   const priceOk = (x) => !price || (x.price && x.price.tier === price);
   const favOnly = $("fav-only").checked;
   const postsOnly = $("posts-only").checked;
   const matched = state.shops.filter((r) =>
     (!district || r.district === district)
     && (!cuisine || (r.cuisine || []).includes(cuisine))
+    && awardOk(r, michelin)
     && (!favOnly || state.favorites.has(r.id))
     && (!postsOnly || r._posts)
     && words.every((w) => r._text.includes(w)));
@@ -88,6 +109,7 @@ function applyFilters() {
   state.shown = PAGE;
   // 食記清單跟著搜尋與行政區走：很多店 OSM 沒收錄，只找得到食記
   state.posts = state.latest.filter((p) => (!district || p.district === district) && priceOk(p)
+    && (!michelin || (state.byId.has(p.restaurant_id) && awardOk(state.byId.get(p.restaurant_id), michelin)))
     && words.every((w) => p._text.includes(w)));
   state.latestShown = LATEST_PAGE;
   renderList();
@@ -104,6 +126,7 @@ function shopRow(r) {
   ].join("");
   return `<li><button type="button" class="shop" data-id="${esc(r.id)}">
     <span class="shop-name">${esc(title(r))}${r.sample ? ' <span class="sample">範例</span>' : ""}</span>
+    ${awardBadge(r)}
     <span class="shop-meta">${esc(kind) || "尚無分類"}</span>
     ${r.address ? `<span class="shop-meta">${esc(shortAddress(r))}</span>` : ""}
     ${r.price || side ? `<span class="shop-foot"><span class="nowrap">${esc(priceText(r.price))}</span><span class="shop-side">${side}</span></span>` : ""}
@@ -114,9 +137,10 @@ function renderList() {
   const total = state.list.length;
   $("status").textContent = `${num(total)} 家${state.unpriced
     ? `，另有 ${num(state.unpriced)} 家價位未取得，沒有列出` : ""}`;
+  $("to-map").hidden = !(total && $("michelin").value && state.view === "list");
   $("shops").innerHTML = total ? state.list.slice(0, state.shown).map(shopRow).join("")
     : state.posts.length ? `<li class="empty">地圖上沒有符合的店，但有 ${num(state.posts.length)} 篇<a href="#latest-title">符合條件的食記</a>。</li>`
-    : '<li class="empty">找不到符合的店。換個關鍵字，或清掉行政區、菜系、每人費用的條件再試一次。</li>';
+    : '<li class="empty">找不到符合的店。換個關鍵字，或清掉行政區、菜系、每人費用、米其林的條件再試一次。</li>';
   const rest = total - state.shown;
   $("more").hidden = rest <= 0;
   $("more").textContent = `再顯示 ${Math.min(PAGE, rest)} 家（還有 ${num(rest)} 家）`;
@@ -135,7 +159,9 @@ function ensureMap() {
     attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
   }).addTo(state.map);
   state.layer = L.markerClusterGroup({
-    chunkedLoading: true, showCoverageOnHover: false, maxClusterRadius: 60, disableClusteringAtZoom: 18,
+    chunkedLoading: true, showCoverageOnHover: false,
+    // 店少時少聚合一點；放到最大仍疊在一起的（同一棟樓），點一下會散開
+    maxClusterRadius: (zoom) => (zoom >= 18 ? 18 : state.list.length <= 200 ? 34 : 60),
     iconCreateFunction(cluster) {
       const count = cluster.getChildCount();
       const size = count < 10 ? 32 : count < 100 ? 38 : count < 1000 ? 46 : 54;
@@ -143,6 +169,21 @@ function ensureMap() {
     },
   }).addTo(state.map);
   return true;
+}
+
+function marker(r) {
+  const award = awardOf(r);
+  const at = [r.lat, r.lng];
+  if (!award) {
+    return L.circleMarker(at, {
+      radius: r._posts ? 10 : 7, weight: 2, color: "#fff", fillOpacity: 1, fillColor: r._posts ? "#0066cc" : "#6e6e73",
+    });
+  }
+  const width = 16 + award.tag.length * 12;
+  return L.marker(at, {
+    icon: L.divIcon({ html: award.tag, className: `pin ${awardKind(r)}`, iconSize: [width, 26] }),
+    alt: `${title(r)}，${award.label}`, riseOnHover: true,
+  });
 }
 
 function renderMap() {
@@ -156,11 +197,13 @@ function renderMap() {
   if (placed.length) {
     state.map.fitBounds(L.latLngBounds(placed.map((r) => [r.lat, r.lng])), { padding: [24, 24], maxZoom: 16, animate: false });
   } else state.map.setView(TAIPEI_CENTER, 12);
-  state.layer.addLayers(placed.map((r) => L.circleMarker([r.lat, r.lng], {
-    radius: r._posts ? 10 : 7, weight: 2, color: "#fff", fillOpacity: 1, fillColor: r._posts ? "#0066cc" : "#6e6e73",
-  }).bindTooltip(esc(title(r))).on("click", () => openDetail(r.id))));
+  state.layer.addLayers(placed.map((r) => marker(r)
+    .bindTooltip(esc([title(r), awardOf(r) && awardOf(r).label].filter(Boolean).join(" · ")))
+    .on("click", () => openDetail(r.id))));
   const missing = state.list.length - placed.length;
-  $("map-note").textContent = `藍點有食記，灰點還沒有。${missing ? `另有 ${num(missing)} 家沒有座標，只在列表中。` : ""}`;
+  const legend = $("michelin").value ? "紅色標籤是米其林獎項，黑色圓圈是附近幾家的合計，點一下會展開。"
+    : "藍點有食記，灰點還沒有，紅色標籤是米其林餐廳。";
+  $("map-note").textContent = `${legend}${missing ? `另有 ${num(missing)} 家沒有座標，只在列表中。` : ""}`;
 }
 
 function setView(view) {
@@ -169,6 +212,7 @@ function setView(view) {
   document.querySelectorAll(".views button").forEach((b) =>
     b.setAttribute("aria-pressed", String(b.dataset.view === view)));
   $("map-wrap").hidden = view === "list";
+  $("to-map").hidden = !(state.list.length && $("michelin").value && view === "list");
   if (view !== "list") renderMap();
 }
 
@@ -257,6 +301,9 @@ function detailHtml(r) {
   const facts = [
     ["地址", esc(r.address || (r.district ? `台北市${r.district}（詳細地址未登錄）` : "未登錄"))],
     ["每人費用", r.price ? `${esc(priceText(r.price).replace(/^每人 ?/, ""))}<br><span class="note">${PRICE_BASIS[r.price.basis]}</span>` : "價位未取得"],
+    awardOf(r) && ["米其林", `${awardBadge(r)}<br><span class="note">依《臺灣米其林指南 ${esc(r.michelin.year)}》名單${
+      r.michelin.names ? `，指南上的店名是${esc(r.michelin.names.join(" "))}` : ""}${
+      r.michelin.notice ? `。${esc(r.michelin.notice)}` : ""}</span>`],
     r.opening_hours && ["營業時間", esc(hoursText(r.opening_hours))],
     phone && ["電話", `<a href="tel:${esc(phone.replace(/[^\d+]/g, ""))}">${esc(phone)}</a>`],
     site && ["網站", `<a href="${esc(site)}" target="_blank" rel="noopener nofollow">${esc(siteLabel)}</a>`],
@@ -288,7 +335,8 @@ function detailHtml(r) {
     </div>
     <div id="google-box"></div>
     <h3>資料有誤？</h3>
-    <p class="note">${r.osm_ref ? `店家資料來自 <a href="https://www.openstreetmap.org/${esc(r.osm_ref)}" target="_blank" rel="noopener">OpenStreetMap</a>，可直接到那裡修正，本站約一週內同步。` : ""}食記掛錯店請<a href="${esc(issue)}" target="_blank" rel="noopener">回報</a>。</p>`;
+    <p class="note">${r.osm_ref ? `店家資料來自 <a href="https://www.openstreetmap.org/${esc(r.osm_ref)}" target="_blank" rel="noopener">OpenStreetMap</a>，可直接到那裡修正，本站約一週內同步。`
+      : r.michelin ? "OpenStreetMap 還沒收錄這家店，店名與地址由站長依公開報導整理。" : ""}食記掛錯店請<a href="${esc(issue)}" target="_blank" rel="noopener">回報</a>。</p>`;
 }
 
 function openDetail(id) {
@@ -320,6 +368,13 @@ function fillFilters() {
   const options = (rows) => rows.map(([v, n]) => `<option value="${esc(v)}">${esc(v)}（${num(n)}）</option>`).join("");
   $("district").insertAdjacentHTML("beforeend", options(count("district")));
   $("cuisine").insertAdjacentHTML("beforeend", options(count("cuisine")));
+  const total = (want) => state.shops.filter((r) => awardOk(r, want)).length;
+  $("michelin").hidden = !total("any");  // 範例資料沒有米其林名單
+  [...$("michelin").options].forEach((o) => { if (o.value) o.textContent += ` ${num(total(o.value))}`; });
+  if (state.meta.michelin) {
+    $("michelin-source").hidden = false;
+    $("michelin-source").textContent = `米其林標註依《臺灣米其林指南 ${state.meta.michelin.year}》台北名單，由公開報導整理，本站與米其林沒有合作關係。`;
+  }
 }
 function keyStatus() {
   $("key-status").textContent = store.get("google_places_key")
@@ -357,7 +412,7 @@ async function init() {
 
   let timer;
   $("search").addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(applyFilters, 150); });
-  ["district", "cuisine", "price", "sort", "fav-only", "posts-only"].forEach((id) => $(id).addEventListener("change", applyFilters));
+  ["district", "cuisine", "price", "michelin", "sort", "fav-only", "posts-only"].forEach((id) => $(id).addEventListener("change", applyFilters));
   $("controls").addEventListener("submit", (e) => { e.preventDefault(); applyFilters(); });
   $("more").addEventListener("click", () => {
     const from = state.shown;
@@ -365,6 +420,7 @@ async function init() {
     renderList();
     $("shops").children[from].firstElementChild.focus();
   });
+  $("to-map").addEventListener("click", () => { setView("map"); document.querySelector('[data-view="map"][aria-pressed]').focus(); });
   $("latest-more").addEventListener("click", () => { state.latestShown += LATEST_PAGE * 2; renderLatest(); });
   document.querySelectorAll(".views button").forEach((b) => b.addEventListener("click", () => setView(b.dataset.view)));
   document.querySelector(".layout").addEventListener("click", (e) => {

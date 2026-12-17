@@ -19,9 +19,9 @@ from pathlib import Path
 
 if __package__ in (None, ""):  # 允許 python3 pipeline/build.py 直接執行
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-    from pipeline import extract, geo, locate, matching, merge, placeid, prices, scoring, summarize, tidy
+    from pipeline import extract, geo, locate, matching, merge, michelin, placeid, prices, scoring, summarize, tidy
 else:
-    from . import extract, geo, locate, matching, merge, placeid, prices, scoring, summarize, tidy
+    from . import extract, geo, locate, matching, merge, michelin, placeid, prices, scoring, summarize, tidy
 
 ROOT = Path(__file__).resolve().parent.parent
 BLOG_THRESHOLD = 0.85
@@ -86,6 +86,8 @@ def build(seed_path, feed, out_path, queue_path, today=None, osm_pois=None,
 
     if live_meta is not None:
         tidy.prepare(restaurants, geo.DistrictLocator.load())
+        guide = michelin.load()
+        michelin_report = michelin.apply(restaurants, guide)
 
     # Place ID 對應（選配）：只寫入 place_id + 信心/來源/日期，
     # Google 候選欄位僅記憶體評分，不進輸出與佇列（見 pipeline/placeid.py）
@@ -196,6 +198,7 @@ def build(seed_path, feed, out_path, queue_path, today=None, osm_pois=None,
     indent = 2
     if live_meta is not None:
         output["meta"].update(live_meta)
+        output["meta"]["michelin"] = {"year": guide["meta"]["year"], **michelin_report}
         output["meta"]["matched_ptt"] = len(matched_ptt)
         output["meta"]["matched_blog"] = len(matched_blog)
         linked = {i["url"]: r["id"] for i, r, _ in matched_ptt + matched_blog}

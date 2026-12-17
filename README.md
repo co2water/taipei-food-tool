@@ -63,13 +63,13 @@ uvx --from git+https://github.com/co2water/taipei-food-tool taipei-food-mcp --ht
 
 | 工具 | 用途 |
 |---|---|
-| `search_restaurants` | 依店名、路名、行政區、菜系、每人費用或座標附近找店 |
+| `search_restaurants` | 依店名、路名、行政區、菜系、每人費用、米其林獎項或座標附近找店 |
 | `get_restaurant` | 一家店的地址、電話、營業時間、地圖與食記連結 |
 | `search_food_posts` | 找近一年食記，含地圖還沒收錄的店；可分來源、每人費用、排除疑似業配 |
 | `list_options` | 行政區、菜系、來源清單與資料日期 |
 
 可以這樣問：「永康街附近 500 公尺有什麼牛肉麵？」「最近一個月信義區有哪些新食記，不要業配。」
-「信義區每人 500 以下的火鍋有哪些？」
+「信義區每人 500 以下的火鍋有哪些？」「大安區有哪些米其林一星？」
 
 MCP 只回傳標題、事實與連結，不含食記內文。`TAIPEI_FOOD_DATA` 可指向自己的 `restaurants.json`（網址或路徑）。
 
@@ -86,6 +86,7 @@ pipeline/            Python 資料管線（標準函式庫，零依賴）
   geo.py             由座標判定行政區
   addresses.py       地址與電話的抽取、門牌比對
   prices.py          每人費用的判讀與推估
+  michelin.py        把米其林台北名單標到店家上，補上 OSM 沒收錄的店
   locate.py          用現有店名比對標題，以電話、門牌、行政區佐證
   tidy.py            菜系整理、穩定 id、輸出精簡檔
   extract.py         店名抽取（PTT/RSS 標題與內文規則、停用詞防護、信心分數）
@@ -97,7 +98,7 @@ pipeline/            Python 資料管線（標準函式庫，零依賴）
   build.py           CLI：seed + 收集結果 -> site/data/restaurants.json
 taipei_food_mcp/     MCP 伺服器（獨立套件，唯一需要安裝依賴的部分）
 site/                靜態前端（vanilla HTML/CSS/JS，無建置步驟）
-data/                curated.json 為自己策展的店；seed.json 與 sample-* 為虛構範例；
+data/                curated.json 為自己策展的店；michelin.json 為米其林台北名單；seed.json 與 sample-* 為虛構範例；
                      taipei-districts.json 為行政區界線；review-queue.json（不進 repo）為人工審核佇列
 tests/               unittest（fixture 離線測試）
 .github/workflows/   CI 測試 + 每日建置並部署 GitHub Pages
@@ -110,6 +111,7 @@ tests/               unittest（fixture 離線測試）
 | OpenStreetMap | Overpass API | POI 基本資料（ODbL，標註來源） |
 | PTT 美食版 | 禮貌抓取（限速、UA、每日增量） | 標題/日期/作者 ID/推噓數/連結 + 自寫摘要，不轉載全文 |
 | 美食部落格 | 公開 REST API 或 RSS（先查 robots.txt） | 標題/日期/來源/連結/店址/是否疑似業配，不存內文 |
+| 米其林指南 | **不抓官網**（官網禁止自動抓取）；依公開報導人工整理 | 店名/獎項/地址，不含評語、照片與標誌 |
 | Dcard 美食板 | **不自動蒐集**（協議禁止） | 僅外連搜尋入口 + 人工投稿連結 |
 | Google Places | BYOK 選配 | 不保存；使用者自己的 key 即時抓取 |
 
@@ -193,7 +195,7 @@ python3 -m pipeline.build --fetch-osm --fetch-ptt --rss-url <RSS> --summarize ol
 
 ## 網站
 
-- 搜尋店名、菜系、路名，用空格隔開多個條件；可依行政區、菜系、有沒有食記、收藏篩選。
+- 搜尋店名、菜系、路名，用空格隔開多個條件；可依行政區、菜系、每人費用、米其林獎項、有沒有食記、收藏篩選。
 - 「列表 / 地圖 / 並排」切換。地圖用 Leaflet + OpenStreetMap 圖磚，店多時自動聚合；
   離線或 CDN 載入失敗時列表照常可用。圖磚使用須遵守 OSM tile usage policy。
 - 每家店有固定網址（例如 `#node-123456`），可以直接分享。
@@ -211,6 +213,15 @@ python3 -m pipeline.build --fetch-osm --fetch-ptt --rss-url <RSS> --summarize ol
 都沒有就是「價位未取得」，篩選時不列出，並顯示少列了幾家。規則在 `pipeline/prices.py`，
 資料檔存有實際金額，要改級距只需改 `LOW_MAX`、`MID_MAX` 和前端的 `PRICE_TIERS`。
 只抽取金額，不保存內文。Google 的價位資料依條款不能保存，所以沒有使用。
+
+## 米其林標註
+
+依《臺灣米其林指南 2026》台北名單標註 155 家：三星 2、二星 9、一星 36、必比登推介 37、入選 71。
+「入選」就是以前的「米其林餐盤」，指南已改名。官方公布的台北總數是 156 家，公開名單中只找得到 155 個店名。
+
+- 名單在 `data/michelin.json`，每年夏天公布後人工更新；指南每月也會公布少量新入選，不會自動加入。
+- OSM 已收錄的店用 `osm` 欄位指定，其餘由名單新增。座標取自臺北市門牌位置數值資料（政府資料開放授權）。
+- 同名店家搬遷後留在 OSM 的舊點，用 `replaces` 移除。
 
 ## 真實資料怎麼來（`--live`）
 

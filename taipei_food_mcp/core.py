@@ -32,6 +32,12 @@ PRICE_TIERS = {"low": "500 元以下", "mid": "501–3000 元", "high": "超過 
 PRICE_BASIS = {"stated": "食記寫明", "menu": "由食記的餐點價格推估", "type": "由店型或連鎖品牌推估", "curated": "站長填寫"}
 
 
+MICHELIN = {"star3": "米其林三星", "star2": "米其林二星", "star1": "米其林一星",
+            "bib": "必比登推介", "selected": "米其林入選（原餐盤）"}
+MICHELIN_FILTERS = {"any": tuple(MICHELIN), "star": ("star3", "star2", "star1"),
+                    "bib": ("bib",), "selected": ("selected",)}
+
+
 class FoodError(ValueError):
     """查詢條件有誤；訊息會直接回給 agent，要說明怎麼改。"""
 
@@ -128,7 +134,7 @@ class Index:
         self.by_id = {r["id"]: r for r in self.shops}
         self.shop_text = {r["id"]: fold(" ".join(map(str, (
             r.get("name"), r.get("branch") or "", r.get("district") or "", r.get("address") or "",
-            *r.get("cuisine", ()), *r.get("tags", ()))))) for r in self.shops}
+            *r.get("cuisine", ()), *r.get("tags", ()), *(r.get("michelin") or {}).get("names", ()))))) for r in self.shops}
         self.districts, self.cuisines = {}, {}
         for r in self.shops:
             if r.get("district"):
@@ -211,6 +217,11 @@ def _shop(r, distance=None):
     if distance is not None:
         out["distance_m"] = round(distance)
     out["price_per_person"] = _price(r.get("price"))
+    if r.get("michelin"):
+        guide = r["michelin"]
+        out["michelin"] = {"award": MICHELIN[guide["award"]], "guide_year": guide["year"]}
+        if guide.get("notice"):
+            out["michelin"]["notice"] = guide["notice"]
     out["review_posts"] = len(posts)
     out["review_authors"] = score.get("samples", 0)
     if score.get("ranked"):
@@ -228,7 +239,7 @@ def _envelope(store, index, **body):
 
 
 def search_restaurants(store, query="", district=None, cuisine=None, latitude=None, longitude=None,
-                       radius_m=800, with_reviews_only=False, limit=10, price=None):
+                       radius_m=800, with_reviews_only=False, limit=10, price=None, michelin=None):
     index = store.index()
     district, cuisine, words, limit = index.district(district), index.cuisine(cuisine), _words(query), _limit(limit)
     if (latitude is None) != (longitude is None):
@@ -240,9 +251,14 @@ def search_restaurants(store, query="", district=None, cuisine=None, latitude=No
         raise FoodError("radius_m 請給 50 到 10000 公尺。")
     if price is not None and price not in PRICE_TIERS:
         raise FoodError("price 只能是 low（500 元以下）、mid（501–3000 元）或 high（超過 3000 元）。")
+    if michelin is not None and michelin not in MICHELIN_FILTERS:
+        raise FoodError("michelin 只能是 any（全部）、star（星級）、bib（必比登推介）或 selected（入選，原餐盤）。")
     found, unpriced = [], 0
     for r in index.shops:
         if district and r.get("district") != district or cuisine and cuisine not in r.get("cuisine", ()):
+            continue
+        award = (r.get("michelin") or {}).get("award")
+        if michelin and award not in MICHELIN_FILTERS[michelin]:
             continue
         posts = len(r.get("articles", ())) + len(r.get("ptt_posts", ()))
         if with_reviews_only and not posts:
@@ -335,4 +351,7 @@ def list_options(store):
         price_per_person={k: {"range": v, "restaurants": sum((r.get("price") or {}).get("tier") == k for r in index.shops),
                               "posts": sum((p.get("price") or {}).get("tier") == k for p in index.posts)}
                           for k, v in PRICE_TIERS.items()},
+        michelin={"guide_year": (index.meta.get("michelin") or {}).get("year"),
+                  **{label: sum((r.get("michelin") or {}).get("award") == key for r in index.shops)
+                     for key, label in MICHELIN.items()}},
         restaurants_updated=index.meta.get("osm_updated_at"), site=SITE)

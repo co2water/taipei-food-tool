@@ -1,0 +1,75 @@
+"""米其林名單：資料檔完整性與標記規則（離線）。"""
+import collections
+import unittest
+
+from pipeline import geo, michelin, tidy
+
+
+def guide(*entries):
+    base = {"award": "star1", "cuisine": ["法式"], "district": "大安區", "address": "台北市大安區某路1號",
+            "lat": 25.03, "lng": 121.54}
+    return {"meta": {"year": 2026}, "restaurants": [{**base, **e} for e in entries]}
+
+
+def shop(name, lat=25.03, lng=121.54, **extra):
+    return {"id": name, "name": name, "lat": lat, "lng": lng, "source": "osm", "cuisine": [], "district": "大安區", **extra}
+
+
+class TestData(unittest.TestCase):
+    def setUp(self):
+        self.data = michelin.load()
+        self.shops = self.data["restaurants"]
+
+    def test_counts_match_the_published_list(self):
+        counts = collections.Counter(s["award"] for s in self.shops)
+        self.assertEqual(counts, {"star3": 2, "star2": 9, "star1": 36, "bib": 37, "selected": 71})
+
+    def test_entries_are_complete_and_unique(self):
+        names = [s["name"] for s in self.shops]
+        refs = [s["osm"] for s in self.shops if s.get("osm")]
+        self.assertEqual(len(names), len(set(names)))
+        self.assertEqual(len(refs), len(set(refs)))
+        for s in self.shops:
+            self.assertIn(s["award"], michelin.AWARDS)
+            self.assertTrue(s["address"].startswith("台北市" + s["district"]), s["name"])
+            self.assertTrue(s["cuisine"], s["name"])
+            self.assertFalse({s.get("osm")} & set(s.get("replaces", ())), s["name"])
+
+    def test_positions_are_in_the_stated_district(self):
+        locator = geo.DistrictLocator.load()
+        wrong = [s["name"] for s in self.shops if locator.locate(s["lat"], s["lng"]) != s["district"]]
+        self.assertEqual(wrong, [])
+
+
+class TestApply(unittest.TestCase):
+    def test_tags_by_osm_ref_and_keeps_osm_facts(self):
+        shops = [shop("黃記滷肉飯", osm_ref="node/1", address="OSM 地址", cuisine=["滷肉飯"])]
+        report = michelin.apply(shops, guide({"name": "黃記魯肉飯", "award": "bib", "osm": "node/1"}))
+        self.assertEqual(report, {"tagged": 1, "added": 0})
+        self.assertEqual(shops[0]["michelin"], {"award": "bib", "year": 2026, "names": ["黃記魯肉飯"]})
+        self.assertEqual((shops[0]["address"], shops[0]["cuisine"]), ("OSM 地址", ["滷肉飯"]))
+
+    def test_falls_back_to_same_name_nearby(self):
+        shops = [shop("某某樓"), shop("別家")]  # OSM 重建了節點，編號和名單不同
+        michelin.apply(shops, guide({"name": "某某樓", "osm": "node/gone"}))
+        self.assertEqual(len(shops), 2)
+        self.assertEqual(shops[0]["michelin"]["award"], "star1")
+        self.assertNotIn("michelin", shops[1])
+
+    def test_adds_missing_shop_with_stable_id(self):
+        first, second = [shop("某某樓", lat=25.06)], []  # 同名但在別處：不是這一家
+        self.assertEqual(michelin.apply(first, guide({"name": "某某樓"}))["added"], 1)
+        michelin.apply(second, guide({"name": "某某樓"}))
+        self.assertNotIn("michelin", first[0])
+        self.assertEqual(first[1]["id"], second[0]["id"])
+        self.assertTrue(second[0]["id"].startswith("michelin-"))
+        self.assertEqual(tidy.compact(second[0])["michelin"]["award"], "star1")
+
+    def test_drops_the_old_location_after_a_move(self):
+        shops = [shop("logy", lat=25.035, osm_ref="node/9")]
+        michelin.apply(shops, guide({"name": "logy", "replaces": ["node/9"]}))
+        self.assertEqual([s["lat"] for s in shops], [25.03])
+
+
+if __name__ == "__main__":
+    unittest.main()
