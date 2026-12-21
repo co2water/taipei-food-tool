@@ -45,7 +45,7 @@ h1 { font-size: 56px; line-height: 1.1; letter-spacing: -.005em; }
 
 /* ---------- 搜尋與篩選 ---------- */
 .controls {
-  display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 12px var(--gutter);
+  display: flex; flex-wrap: wrap; gap: 8px 6px; align-items: center; padding: 12px var(--gutter);
   position: sticky; top: 0; z-index: 5; background: var(--frost); border-bottom: 1px solid var(--line);
   -webkit-backdrop-filter: saturate(180%) blur(20px); backdrop-filter: saturate(180%) blur(20px);
 }
@@ -56,7 +56,7 @@ input[type="search"], input[type="password"], select, .check span {
 input[type="search"], input[type="password"] { padding: 8px 20px; -webkit-appearance: none; appearance: none; }
 ::placeholder { color: var(--muted); opacity: 1; }
 input[type="search"] {
-  flex: 1 1 150px; min-width: 0; padding-left: 42px; background-repeat: no-repeat; background-position: 17px center;
+  flex: 1 1 130px; min-width: 0; padding-left: 42px; background-repeat: no-repeat; background-position: 17px center;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%2386868b' stroke-width='1.7' stroke-linecap='round'%3E%3Ccircle cx='6.7' cy='6.7' r='5'/%3E%3Cpath d='m10.5 10.5 4 4'/%3E%3C/svg%3E");
 }
 select, .check span { font-size: 14px; cursor: pointer; }
@@ -69,15 +69,28 @@ select {
 option { background-color: var(--surface); color: var(--ink); }
 .check { position: relative; }
 .check input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
-.check span { display: flex; align-items: center; padding: 8px 16px; white-space: nowrap; }
+.check span { display: flex; align-items: center; padding: 8px 14px; white-space: nowrap; }
 .check input:focus-visible + span { outline: 2px solid var(--focus); outline-offset: 2px; }
 /* 正在生效的條件：藍框加粗 */
 .check input:checked + span { border-color: var(--focus); box-shadow: inset 0 0 0 1px var(--focus); color: var(--link); }
 #district:has(option:checked:not([value=""])), #cuisine:has(option:checked:not([value=""])),
 #price:has(option:checked:not([value=""])), #michelin:has(option:checked:not([value=""])) { border-color: var(--focus); box-shadow: inset 0 0 0 1px var(--focus); }
 
+/* 附近：外觀同篩選條件，開啟時同樣是藍框 */
+.near {
+  display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 8px 14px 8px 12px; font-size: 14px; white-space: nowrap;
+  border: 1px solid var(--control-line); background: var(--chip); color: var(--ink);
+}
+.near::before {
+  content: ""; width: 14px; height: 14px; background: currentColor;
+  -webkit-mask: var(--arrow) center / contain no-repeat; mask: var(--arrow) center / contain no-repeat;
+  --arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 14' fill='none' stroke='%23000' stroke-width='1.5' stroke-linejoin='round'%3E%3Cpath d='M12.6 1.4 1.4 6l5 1.6 1.6 5z'/%3E%3C/svg%3E");
+}
+.near[aria-pressed="true"] { border-color: var(--focus); box-shadow: inset 0 0 0 1px var(--focus); color: var(--link); }
+.near[aria-disabled="true"] { opacity: .5; cursor: progress; }
+
 .views { display: flex; margin-left: auto; padding: 3px; border-radius: var(--pill); background: var(--track); }
-.views button { min-height: 38px; padding: 6px 16px; font-size: 14px; background: none; color: var(--ink); }
+.views button { min-height: 38px; padding: 6px 12px; font-size: 14px; background: none; color: var(--ink); }
 .views button[aria-pressed="true"] { background: var(--selected); color: var(--on-selected); }
 
 /* ---------- 按鈕 ---------- */
@@ -109,6 +122,7 @@ button:active, .link-button:active { transform: scale(.95); }
 
 .status-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0 14px; min-height: 32px; margin-bottom: 6px; }
 .status { font-variant-numeric: tabular-nums; }
+.notice:not(:empty) { margin-bottom: 10px; }
 .shops { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr)); gap: 16px; }
 .shops:empty { display: none; }
 .shop, .empty, aside > * { background: var(--surface); border: 1px solid var(--line); border-radius: var(--card); }
@@ -117,6 +131,7 @@ button:active, .link-button:active { transform: scale(.95); }
 .shop-name { font-weight: 600; line-height: 1.35; overflow-wrap: anywhere; }
 .shop-meta { margin-top: 3px; color: var(--muted); font-size: 14px; overflow-wrap: anywhere; }
 /* 米其林獎項：紅色只用在這裡，文字本身就說明獎項 */
+.shop-status { align-self: flex-start; margin-top: 8px; padding: 1px 10px; border-radius: var(--pill); background: var(--selected); color: var(--on-selected); font-size: 13px; }
 .award { align-self: flex-start; margin-top: 6px; color: var(--award); font-size: 14px; font-weight: 600; white-space: nowrap; }
 dd .award { font-size: 17px; }
 .shop-foot { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 12px; margin-top: auto; padding-top: 12px; font-size: 14px; }
@@ -188,6 +203,7 @@ footer { display: grid; gap: 8px; padding: 28px var(--gutter) 56px; border-top: 
 }
 .pin.bib, .pin.selected { border-color: #b3261e; background: #fff; color: #b3261e; }
 .pin.selected { border-width: 1px; font-weight: 400; }
+.here { border: 3px solid #fff; border-radius: 50%; background: #0071e3; box-shadow: 0 0 0 7px rgb(0 113 227 / .28); }
 .leaflet-container { font: inherit; font-size: 14px; }
 .leaflet-container a { color: #0066cc; }
 .leaflet-tooltip { border: 0; border-radius: 8px; box-shadow: none; background: #1d1d1f; color: #fff; padding: 6px 12px; font-size: 14px; }

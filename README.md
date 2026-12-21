@@ -196,6 +196,10 @@ python3 -m pipeline.build --fetch-osm --fetch-ptt --rss-url <RSS> --summarize ol
 ## 網站
 
 - 搜尋店名、菜系、路名，用空格隔開多個條件；可依行政區、菜系、每人費用、米其林獎項、有沒有食記、收藏篩選。
+- 「附近」用瀏覽器定位，依直線距離由近到遠排列。位置只留在瀏覽器裡計算，不儲存、不傳給本站；
+  開啟地圖時會向 OpenStreetMap 下載附近的圖磚。定位需要 HTTPS 或 localhost。
+- 篩選條件會寫進網址（例如 `?district=大安區&michelin=star&view=map`），「分享這個結果」可直接複製或叫出手機的分享選單。
+  收藏與定位不會寫進網址。
 - 「列表 / 地圖 / 並排」切換。地圖用 Leaflet + OpenStreetMap 圖磚，店多時自動聚合；
   離線或 CDN 載入失敗時列表照常可用。圖磚使用須遵守 OSM tile usage policy。
 - 每家店有固定網址（例如 `#node-123456`），可以直接分享。
@@ -205,7 +209,7 @@ python3 -m pipeline.build --fetch-osm --fetch-ptt --rss-url <RSS> --summarize ol
 
 分三級：500 元以下、501–3,000 元、超過 3,000 元。依序採用下列來源，詳情頁會寫明是哪一種：
 
-1. 站長在 `data/curated.json` 填的 `price_per_person`。
+1. 站長在 `data/curated.json` 填的 `price_per_person`，或米其林名單 `info` 裡查證過的 `price`。
 2. 食記寫明的單人花費（人均、每人、吃到飽、無菜單套餐），顯示金額；多篇取中位數。
 3. 食記列出的餐點價格，只推估級距。合菜、熱炒等多人分食的店，以及落在 500 元附近的，不推估。
 4. 早餐、手搖飲、便當等店型與平價連鎖品牌，推估 500 元以下。
@@ -222,6 +226,8 @@ python3 -m pipeline.build --fetch-osm --fetch-ptt --rss-url <RSS> --summarize ol
 - 名單在 `data/michelin.json`，每年夏天公布後人工更新；指南每月也會公布少量新入選，不會自動加入。
 - OSM 已收錄的店用 `osm` 欄位指定，其餘由名單新增。座標取自臺北市門牌位置數值資料（政府資料開放授權）。
 - 同名店家搬遷後留在 OSM 的舊點，用 `replaces` 移除。
+- `info` 是人工查證的電話、官網、營業時間、每人費用與訂位連結，逐項附來源（`sources`）與查證日期（`checked`），
+  查不到就不填；暫停營業或即將歇業的店用 `status` 標出。資料會過時，更新時請一併改 `checked`。
 
 ## 真實資料怎麼來（`--live`）
 

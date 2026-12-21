@@ -128,7 +128,8 @@ def for_restaurant(restaurant):
     """一家店的每人費用；依 curated > stated > menu > type 的順序採用。"""
     own = restaurant.get("price_per_person")
     if isinstance(own, (int, float)) and own > 0:
-        return {"tier": tier(own), "basis": "curated", "amount": round(own)}
+        note = {"note": restaurant["price_note"]} if restaurant.get("price_note") else {}
+        return {"tier": tier(own), "basis": "curated", "amount": round(own), **note}
     found = [p["price"] for p in (restaurant.get("articles") or []) + (restaurant.get("ptt_posts") or [])
              if p.get("price")]
     amounts = [p["amount"] for p in found if p["basis"] == "stated"]

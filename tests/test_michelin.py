@@ -1,8 +1,13 @@
 """米其林名單：資料檔完整性與標記規則（離線）。"""
 import collections
+import re
 import unittest
 
-from pipeline import geo, michelin, tidy
+from pipeline import geo, michelin, prices, tidy
+
+DAY = "(?:Mo|Tu|We|Th|Fr|Sa|Su|PH)"
+TIMES = r"\d\d:\d\d-\d\d:\d\d(?:,\d\d:\d\d-\d\d:\d\d)*"
+HOURS = re.compile(rf"{DAY}(?:-{DAY})?(?:,{DAY}(?:-{DAY})?)* (?:off|{TIMES})|{TIMES}")
 
 
 def guide(*entries):
@@ -40,6 +45,27 @@ class TestData(unittest.TestCase):
         wrong = [s["name"] for s in self.shops if locator.locate(s["lat"], s["lng"]) != s["district"]]
         self.assertEqual(wrong, [])
 
+    def test_checked_info_is_well_formed_and_sourced(self):
+        for s in self.shops:
+            info = s.get("info")
+            if not info:
+                continue
+            with self.subTest(s["name"]):
+                self.assertRegex(info["checked"], r"^20\d\d-\d\d-\d\d$")
+                for key in ("phone", "website", "opening_hours", "booking_url", "price"):
+                    if info.get(key):
+                        self.assertRegex(info["sources"][key], r"^https?://")
+                        self.assertNotRegex(info["sources"][key], r"guide\.michelin\.com|google\.|goo\.gl|ptt\.cc|dcard\.tw")
+                for key in ("website", "booking_url"):
+                    self.assertRegex(info.get(key) or "https://", r"^https?://")
+                for rule in (info.get("opening_hours") or "Mo off").split("; "):
+                    self.assertTrue(HOURS.fullmatch(rule), rule)
+                self.assertIn(info.get("reserve"), (None, "online", "web", "phone", "walkin"))
+                self.assertEqual(info.get("reserve") == "online", bool(info.get("booking_url")))
+                if info.get("price"):
+                    self.assertTrue(30 <= info["price"] <= 30000)
+                    self.assertTrue(info["price_note"])
+
 
 class TestApply(unittest.TestCase):
     def test_tags_by_osm_ref_and_keeps_osm_facts(self):
@@ -64,6 +90,19 @@ class TestApply(unittest.TestCase):
         self.assertEqual(first[1]["id"], second[0]["id"])
         self.assertTrue(second[0]["id"].startswith("michelin-"))
         self.assertEqual(tidy.compact(second[0])["michelin"]["award"], "star1")
+
+    def test_checked_info_replaces_osm_but_blanks_do_not(self):
+        shops = [shop("某某樓", osm_ref="node/1", phone="舊電話", opening_hours="Mo-Su 10:00-20:00")]
+        sources = {"phone": "https://example.com/", "price": "https://example.com/menu"}
+        michelin.apply(shops, guide({"name": "某某樓", "osm": "node/1", "info": {
+            "checked": "2026-12-21", "phone": "+886 2 2581 5954", "price": 3200, "price_note": "晚餐套餐最低價",
+            "reserve": "phone", "sources": sources}}))
+        self.assertEqual(shops[0]["phone"], "+886 2 2581 5954")
+        self.assertEqual(shops[0]["opening_hours"], "Mo-Su 10:00-20:00")
+        self.assertEqual(shops[0]["info"], {"checked": "2026-12-21", "reserve": "phone", "sources": sources})
+        self.assertEqual(prices.for_restaurant(shops[0]),
+                         {"tier": "high", "basis": "curated", "amount": 3200, "note": "晚餐套餐最低價"})
+        self.assertIn("info", tidy.compact(shops[0]))
 
     def test_drops_the_old_location_after_a_move(self):
         shops = [shop("logy", lat=25.035, osm_ref="node/9")]

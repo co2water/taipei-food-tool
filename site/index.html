@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>台北餐廳地圖｜食記與店家資料</title>
-<meta name="description" content="台北市 12 區的餐廳、咖啡店與小吃，附 PTT 美食版與美食部落格近一年的食記連結。資料每日更新，開放原始碼。">
+<meta name="description" content="台北市 12 區的餐廳、咖啡店與小吃，附 PTT 美食版與美食部落格近一年的食記連結。可依距離排序，資料每日更新，開放原始碼。">
 <meta property="og:title" content="台北餐廳地圖｜食記與店家資料">
 <meta property="og:description" content="台北市 12 區的餐廳、咖啡店與小吃，附 PTT 美食版與美食部落格近一年的食記連結。">
 <meta property="og:type" content="website">
@@ -25,6 +25,7 @@
 
 <form class="controls" id="controls" role="search" aria-label="搜尋與篩選">
   <input id="search" type="search" placeholder="店名或路名" aria-label="搜尋店名、菜系或路名" autocomplete="off">
+  <button id="near" type="button" class="near" aria-pressed="false" aria-label="附近的店，離我最近的排前面">附近</button>
   <select id="district" aria-label="行政區"><option value="">全部行政區</option></select>
   <select id="cuisine" aria-label="菜系"><option value="">全部菜系</option></select>
   <select id="price" aria-label="每人費用">
@@ -45,6 +46,7 @@
     <option value="michelin">米其林優先</option>
     <option value="recent">最新食記</option>
     <option value="name">依店名</option>
+    <option value="near">離我最近</option>
   </select>
   <label class="check"><input type="checkbox" id="posts-only"><span>有食記</span></label>
   <label class="check"><input type="checkbox" id="fav-only"><span>已收藏</span></label>
@@ -60,7 +62,10 @@
     <div class="status-row">
       <p id="status" class="status" role="status">載入中…</p>
       <button id="to-map" type="button" class="text-button" hidden>在地圖上看</button>
+      <button id="share" type="button" class="text-button" hidden>分享這個結果</button>
+      <button id="reset" type="button" class="text-button" hidden>清除條件</button>
     </div>
+    <p id="notice" class="note notice" role="status"></p>
     <ul id="shops" class="shops"></ul>
     <button id="more" type="button" class="more" hidden></button>
   </main>

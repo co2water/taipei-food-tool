@@ -17,6 +17,10 @@ AWARDS = ("star3", "star2", "star1", "bib", "selected")
 SAME_NAME = 0.95
 
 
+INFO_PLACE = ("phone", "website", "opening_hours")  # 查證過的值取代 OSM 的
+INFO_EXTRA = ("checked", "status", "reserve", "booking_url", "sources")
+
+
 def load(path=PATH):
     return json.loads(Path(path).read_text(encoding="utf-8"))
 
@@ -79,3 +83,16 @@ def _tag(shop, entry, year):
         shop["address"] = entry["address"]
     if shop.get("district") not in TAIPEI_DISTRICTS:
         shop["district"] = entry["district"]
+    _add_info(shop, entry.get("info") or {})
+
+
+def _add_info(shop, info):
+    """人工查證的電話、營業時間、費用與訂位；沒查到的欄位維持原樣。"""
+    if not info:
+        return
+    for key in INFO_PLACE:
+        if info.get(key):
+            shop[key] = info[key]
+    if info.get("price") and not shop.get("price_per_person"):
+        shop["price_per_person"], shop["price_note"] = info["price"], info["price_note"]
+    shop["info"] = {key: info[key] for key in INFO_EXTRA if info.get(key)}

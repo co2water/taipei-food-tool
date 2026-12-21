@@ -38,6 +38,9 @@ MICHELIN_FILTERS = {"any": tuple(MICHELIN), "star": ("star3", "star2", "star1"),
                     "bib": ("bib",), "selected": ("selected",)}
 
 
+RESERVE = {"online": "可線上訂位", "web": "可線上訂位，連結請見店家官網或社群", "phone": "電話或私訊訂位", "walkin": "不接受訂位，現場候位"}
+
+
 class FoodError(ValueError):
     """查詢條件有誤；訊息會直接回給 agent，要說明怎麼改。"""
 
@@ -182,6 +185,8 @@ def _price(price):
            "estimated": price["basis"] in ("menu", "type")}
     if price.get("amount"):
         out["about_twd"] = price["amount"]
+    if price.get("note"):
+        out["about"] = _clean(price["note"], 60)
     return out
 
 
@@ -222,6 +227,8 @@ def _shop(r, distance=None):
         out["michelin"] = {"award": MICHELIN[guide["award"]], "guide_year": guide["year"]}
         if guide.get("notice"):
             out["michelin"]["notice"] = guide["notice"]
+    if (r.get("info") or {}).get("status"):
+        out["status"] = r["info"]["status"]
     out["review_posts"] = len(posts)
     out["review_authors"] = score.get("samples", 0)
     if score.get("ranked"):
@@ -298,6 +305,13 @@ def get_restaurant(store, restaurant_id):
     for key in ("phone", "website", "opening_hours"):
         if r.get(key):
             out[key] = _clean(r[key], 300)
+    info = r.get("info") or {}
+    if info.get("reserve") in RESERVE:  # 之後新增的值，舊版直接略過
+        out["reservation"] = RESERVE[info["reserve"]]
+    if info.get("booking_url"):
+        out["booking_url"] = info["booking_url"]
+    if info.get("checked"):
+        out["checked"] = {"date": info["checked"], "sources": info.get("sources", {})}
     if r.get("lat") is not None:
         out["latitude"], out["longitude"] = r["lat"], r["lng"]
     where = " ".join(filter(None, (r["name"], r.get("branch"), r.get("address") or f"台北市{r.get('district', '')}")))
@@ -306,7 +320,7 @@ def get_restaurant(store, restaurant_id):
         out["cuisine_note"] = "菜系由店名推定"
     out["reviews"] = [_post(p) for p in _posts_of(r)]
     return _envelope(store, index, restaurant=out,
-                     note="營業時間是 OpenStreetMap 格式（Mo=週一…Su=週日），可能過時；出發前請向店家確認。")
+                     note="營業時間是 OpenStreetMap 格式（Mo=週一…Su=週日），可能過時；沒寫星期代表來源未說明公休日；有 checked 的店是在該日期對照來源查證的。出發前請向店家確認。")
 
 
 def search_food_posts(store, query="", district=None, source="all", since_days=365,

@@ -93,7 +93,7 @@ def prepare(restaurants, locator):
 
 _PLACE_FIELDS = ("id", "name", "branch", "district", "cuisine", "cuisine_guessed", "address",
                  "lat", "lng", "phone", "website", "opening_hours", "place_id", "osm_ref",
-                 "chain", "tags", "summary", "score", "price", "michelin")
+                 "chain", "tags", "summary", "score", "price", "michelin", "info")
 _POST_FIELDS = ("title", "url", "date", "author", "source", "push_count", "push", "boo",
                 "summary", "summary_source", "sponsored", "sponsored_suspected",
                 "district", "address", "roundup", "price")

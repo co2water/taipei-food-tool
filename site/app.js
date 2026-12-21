@@ -29,6 +29,8 @@ function readFavorites() {
 const state = {
   meta: {}, shops: [], byId: new Map(), latest: [], posts: [], unpriced: 0, favorites: readFavorites(),
   view: "list", list: [], shown: PAGE, latestShown: LATEST_PAGE, map: null, layer: null, mapped: null,
+  here: null, hereMark: null,  // 使用者位置只留在記憶體，不儲存
+  locating: false, sort: "score", sortBefore: "score",  // sort 是目前套用的排序；sortBefore 是開啟「附近」前的
 };
 
 const title = (r) => `${r.name}${r.branch && !r.name.includes(r.branch) ? `（${r.branch}）` : ""}`;
@@ -47,6 +49,7 @@ const PRICE_BASIS = {
   type: "由店型或連鎖品牌推估",
   curated: "站長填寫",
 };
+const RESERVE = { web: "可線上訂位，連結請見店家官網或社群", phone: "電話或私訊訂位", walkin: "不接受訂位，現場候位" };
 /* 獎項由高到低；tag 是地圖上的短標籤 */
 const MICHELIN = {
   star3: { label: "米其林三星", tag: "★★★", rank: 5 },
@@ -64,6 +67,18 @@ const awardBadge = (r) => {
   const stars = awardKind(r) === "star" ? `<span aria-hidden="true">${award.tag}</span> ` : "";
   return `<span class="award ${awardKind(r)}">${stars}${award.label}</span>`;
 };
+/* 直線距離 */
+function metersTo(r, at) {
+  if (typeof r.lat !== "number" || typeof r.lng !== "number") return Infinity;
+  const rad = Math.PI / 180;
+  const a = Math.sin((r.lat - at.lat) * rad / 2) ** 2
+    + Math.cos(at.lat * rad) * Math.cos(r.lat * rad) * Math.sin((r.lng - at.lng) * rad / 2) ** 2;
+  return 12742000 * Math.asin(Math.sqrt(a));
+}
+function distanceText(m) {
+  if (m < 995) return `${Math.max(10, Math.round(m / 10) * 10)} 公尺`;
+  return `${m < 9950 ? (m / 1000).toFixed(1) : num(Math.round(m / 1000))} 公里`;
+}
 const kindText = (r) => (r.cuisine || []).join("、");
 const shortAddress = (r) => r.address.replace(/^\d{3,6}\s*/, "").replace(/^[台臺]北市/, "").replace(r.district || "", "");
 
@@ -85,7 +100,102 @@ const SORTS = {
   michelin: (a, b) => (awardOf(b) ? awardOf(b).rank : 0) - (awardOf(a) ? awardOf(a).rank : 0) || SORTS.score(a, b),
   recent: (a, b) => newer(a, b) || b._info - a._info || a._order - b._order,
   name: (a, b) => a._order - b._order,
+  near: (a, b) => (a._away === b._away ? a._order - b._order : a._away - b._away),
 };
+
+/* ---------- 篩選條件與網址 ---------- */
+/* 條件寫進網址，複製網址就能分享。收藏與「附近」只對自己有意義，不寫進去。 */
+const PARAMS = { q: "search", district: "district", cuisine: "cuisine", price: "price", michelin: "michelin", sort: "sort", posts: "posts-only" };
+const VIEWS = ["list", "map", "both"];
+function filterParams() {
+  const params = new URLSearchParams();
+  Object.entries(PARAMS).forEach(([key, id]) => {
+    const value = id === "posts-only" ? ($(id).checked ? "1" : "") : $(id).value.trim();
+    if (value && !(key === "sort" && (value === "score" || value === "near"))) params.set(key, value);
+  });
+  return params;
+}
+function writeUrl() {
+  const params = filterParams();
+  if (state.view !== "list") params.set("view", state.view);
+  const query = String(params);
+  history.replaceState(null, "", location.pathname + (query ? `?${query}` : "") + location.hash);
+}
+/* 網址是別人給的，只接受選單裡有的值 */
+function readUrl() {
+  const params = new URLSearchParams(location.search);
+  Object.entries(PARAMS).forEach(([key, id]) => {
+    const value = params.get(key);
+    if (!value) return;
+    if (id === "search") $(id).value = value.slice(0, 80);
+    else if (id === "posts-only") $(id).checked = value === "1";
+    else if (value !== "near" && [...$(id).options].some((o) => o.value === value)) $(id).value = value;
+  });
+  if (VIEWS.includes(params.get("view"))) setView(params.get("view"));
+}
+const notice = (text) => { $("notice").textContent = text; };
+/* 分享時的標題，例如「大安區・米其林星級」 */
+function filterLabel() {
+  const chosen = (id) => ($(id).value ? $(id).selectedOptions[0].textContent.replace(/ [\d,]+$/, "") : "");
+  return [$("search").value.trim(), chosen("district"), chosen("cuisine"), chosen("price"), chosen("michelin"),
+    $("posts-only").checked ? "有食記" : ""].filter(Boolean).join("・");
+}
+async function share() {
+  const url = location.origin + location.pathname + location.search;
+  const extra = [$("fav-only").checked ? "收藏只存在你的瀏覽器，連結不含這個條件。" : "",
+    $("sort").value === "near" ? "連結不含你的位置，對方看到的順序會不同。" : ""].join("");
+  if (navigator.share && matchMedia("(pointer: coarse)").matches) {
+    try { await navigator.share({ title: `${filterLabel()}｜台北餐廳地圖`, url }); notice(extra); return; } catch (err) {
+      if (err.name === "AbortError") return;  // 使用者自己取消
+    }
+  }
+  try {
+    await navigator.clipboard.writeText(url);
+    notice(`已複製連結，貼給朋友就能看到同樣的結果。${extra}`);
+  } catch {
+    notice(`無法自動複製，請複製網址列的網址。${extra}`);
+  }
+}
+
+/* ---------- 離我最近 ---------- */
+function setHere(here) {
+  state.here = here;
+  state.shops.forEach((r) => { r._away = here ? metersTo(r, here) : Infinity; });
+  $("near").setAttribute("aria-pressed", String(Boolean(here)));
+  if (!here && $("sort").value === "near") $("sort").value = state.sortBefore;
+}
+function sortByNear() {
+  if ($("sort").value !== "near") state.sortBefore = $("sort").value;
+  $("sort").value = "near";
+}
+function setLocating(on) {
+  state.locating = on;
+  $("near").setAttribute("aria-disabled", String(on));
+}
+const LOCATING = "定位中…";
+const LOCATE_ERRORS = {
+  1: "沒有定位權限。請在瀏覽器或手機設定允許這個網站使用位置，再按一次「附近」。",
+  2: "目前無法取得位置，請確認定位功能已開啟後再試。",
+  3: "定位逾時，請到收訊較好的地方再試一次。",
+};
+function locate() {
+  if (state.locating) return;
+  const fail = (text) => { setLocating(false); setHere(null); applyFilters(); notice(text); };
+  if (!navigator.geolocation) { fail("這個瀏覽器不支援定位。"); return; }
+  const sortThen = $("sort").value;
+  setLocating(true);
+  notice(LOCATING);
+  navigator.geolocation.getCurrentPosition(({ coords }) => {
+    setLocating(false);
+    setHere({ lat: coords.latitude, lng: coords.longitude });
+    if ($("sort").value === sortThen) sortByNear();  // 等待時自己改了排序，就照自己選的
+    applyFilters();
+    const far = metersTo({ lat: TAIPEI_CENTER[0], lng: TAIPEI_CENTER[1] }, state.here) > 40000;
+    notice(far ? "你目前不在台北附近，仍依距離由近到遠排列。"
+      : `距離是直線距離${coords.accuracy > 500 ? `，這次定位的誤差約 ${distanceText(coords.accuracy)}` : ""}。本站不會收到或儲存你的位置；開啟地圖時，會向 OpenStreetMap 下載附近的圖磚。`);
+  }, (err) => { fail(LOCATE_ERRORS[err.code] || LOCATE_ERRORS[2]); },
+  { enableHighAccuracy: true, timeout: 12000, maximumAge: 60000 });
+}
 
 function applyFilters() {
   const words = $("search").value.trim().split(/\s+/).map(fold).filter(Boolean);
@@ -112,6 +222,9 @@ function applyFilters() {
     && (!michelin || (state.byId.has(p.restaurant_id) && awardOk(state.byId.get(p.restaurant_id), michelin)))
     && words.every((w) => p._text.includes(w)));
   state.latestShown = LATEST_PAGE;
+  state.sort = $("sort").value;
+  notice(state.locating ? LOCATING : "");
+  writeUrl();
   renderList();
   renderLatest();
   if (state.view !== "list") renderMap();
@@ -120,6 +233,7 @@ function applyFilters() {
 function shopRow(r) {
   const kind = [r.district, kindText(r)].filter(Boolean).join(" · ");
   const side = [
+    state.here && r._away < Infinity ? `<b class="nowrap">${distanceText(r._away)}</b>` : "",
     isRanked(r) ? `<b>${esc(scoreText(r))}</b>` : "",
     r._posts ? `<b class="nowrap">${r._posts} 篇食記</b>` : "",
     state.favorites.has(r.id) ? '<span class="nowrap">已收藏</span>' : "",
@@ -127,6 +241,7 @@ function shopRow(r) {
   return `<li><button type="button" class="shop" data-id="${esc(r.id)}">
     <span class="shop-name">${esc(title(r))}${r.sample ? ' <span class="sample">範例</span>' : ""}</span>
     ${awardBadge(r)}
+    ${r.info && r.info.status ? `<span class="shop-status">${esc(r.info.status)}</span>` : ""}
     <span class="shop-meta">${esc(kind) || "尚無分類"}</span>
     ${r.address ? `<span class="shop-meta">${esc(shortAddress(r))}</span>` : ""}
     ${r.price || side ? `<span class="shop-foot"><span class="nowrap">${esc(priceText(r.price))}</span><span class="shop-side">${side}</span></span>` : ""}
@@ -138,6 +253,8 @@ function renderList() {
   $("status").textContent = `${num(total)} 家${state.unpriced
     ? `，另有 ${num(state.unpriced)} 家價位未取得，沒有列出` : ""}`;
   $("to-map").hidden = !(total && $("michelin").value && state.view === "list");
+  $("share").hidden = !String(filterParams());
+  $("reset").hidden = $("share").hidden && !$("fav-only").checked;
   $("shops").innerHTML = total ? state.list.slice(0, state.shown).map(shopRow).join("")
     : state.posts.length ? `<li class="empty">地圖上沒有符合的店，但有 ${num(state.posts.length)} 篇<a href="#latest-title">符合條件的食記</a>。</li>`
     : '<li class="empty">找不到符合的店。換個關鍵字，或清掉行政區、菜系、每人費用、米其林的條件再試一次。</li>';
@@ -193,9 +310,18 @@ function renderMap() {
   state.mapped = state.list;
   const placed = state.list.filter((r) => typeof r.lat === "number" && typeof r.lng === "number");
   state.layer.clearLayers();
+  if (state.hereMark) { state.hereMark.remove(); state.hereMark = null; }
+  if (state.here) {
+    state.hereMark = L.marker(state.here, {
+      icon: L.divIcon({ className: "here", iconSize: [22, 22] }), alt: "你的位置", keyboard: false, interactive: false, zIndexOffset: 1000,
+    }).addTo(state.map);
+  }
+  // 依距離排序時只框住自己和最近的幾家
+  const near = state.here && $("sort").value === "near";
+  const framed = (near ? [...placed.slice(0, 12), state.here] : placed).map((r) => [r.lat, r.lng]);
   // 先定位再放標記，避免先在舊範圍計算一次
-  if (placed.length) {
-    state.map.fitBounds(L.latLngBounds(placed.map((r) => [r.lat, r.lng])), { padding: [24, 24], maxZoom: 16, animate: false });
+  if (framed.length) {
+    state.map.fitBounds(L.latLngBounds(framed), { padding: [24, 24], maxZoom: near ? 18 : 16, animate: false });
   } else state.map.setView(TAIPEI_CENTER, 12);
   state.layer.addLayers(placed.map((r) => marker(r)
     .bindTooltip(esc([title(r), awardOf(r) && awardOf(r).label].filter(Boolean).join(" · ")))
@@ -203,7 +329,7 @@ function renderMap() {
   const missing = state.list.length - placed.length;
   const legend = $("michelin").value ? "紅色標籤是米其林獎項，黑色圓圈是附近幾家的合計，點一下會展開。"
     : "藍點有食記，灰點還沒有，紅色標籤是米其林餐廳。";
-  $("map-note").textContent = `${legend}${missing ? `另有 ${num(missing)} 家沒有座標，只在列表中。` : ""}`;
+  $("map-note").textContent = `${legend}${state.here ? "外圈有光暈的藍點是你的位置。" : ""}${missing ? `另有 ${num(missing)} 家沒有座標，只在列表中。` : ""}`;
 }
 
 function setView(view) {
@@ -214,6 +340,7 @@ function setView(view) {
   $("map-wrap").hidden = view === "list";
   $("to-map").hidden = !(state.list.length && $("michelin").value && view === "list");
   if (view !== "list") renderMap();
+  writeUrl();
 }
 
 /* ---------- 側欄 ---------- */
@@ -294,17 +421,34 @@ async function fetchGoogle(r) {
   if (box.isConnected) box.innerHTML = `<h3>Google 評分</h3>${html}`;
 }
 
+/* 查證過的資料附上日期與來源 */
+function checkedNote(r, key) {
+  const url = safeUrl(r.info && r.info.sources && r.info.sources[key]);
+  return url ? `<br><span class="note">${esc(r.info.checked)} 查證，<a href="${esc(url)}" target="_blank" rel="noopener nofollow">來源</a></span>` : "";
+}
+
+function hoursCaveat(r) {
+  if (!(r.info && r.info.sources && r.info.sources.opening_hours)) return "";
+  if (!/\d/.test(r.opening_hours)) return "（只查到公休日，時段請洽店家）";
+  return /[A-Z][a-z]/.test(r.opening_hours) ? "" : "（來源沒有寫公休日）";
+}
+
 function detailHtml(r) {
+  const info = r.info || {};
+  const booking = safeUrl(info.booking_url);
   const phone = r.phone && r.phone.split(/[;,]/)[0].trim();
   const site = safeUrl(r.website);
   const siteLabel = site.replace(/^https?:\/\/(www\.)?/i, "").replace(/\/$/, "").slice(0, 60);
   const facts = [
+    info.status && ["目前狀況", `<b>${esc(info.status)}</b>${checkedNote(r, "status")}`],
     ["地址", esc(r.address || (r.district ? `台北市${r.district}（詳細地址未登錄）` : "未登錄"))],
-    ["每人費用", r.price ? `${esc(priceText(r.price).replace(/^每人 ?/, ""))}<br><span class="note">${PRICE_BASIS[r.price.basis]}</span>` : "價位未取得"],
+    ["每人費用", r.price ? `${esc(priceText(r.price).replace(/^每人 ?/, ""))}<br><span class="note">${r.price.note
+      ? `${esc(r.price.note)}${r.price.amount >= 500 ? "，未含服務費" : ""}` : PRICE_BASIS[r.price.basis]}</span>${r.price.note ? checkedNote(r, "price") : ""}` : "價位未取得"],
     awardOf(r) && ["米其林", `${awardBadge(r)}<br><span class="note">依《臺灣米其林指南 ${esc(r.michelin.year)}》名單${
       r.michelin.names ? `，指南上的店名是${esc(r.michelin.names.join(" "))}` : ""}${
       r.michelin.notice ? `。${esc(r.michelin.notice)}` : ""}</span>`],
-    r.opening_hours && ["營業時間", esc(hoursText(r.opening_hours))],
+    r.opening_hours && ["營業時間", esc(hoursText(r.opening_hours)) + hoursCaveat(r) + checkedNote(r, "opening_hours")],
+    RESERVE[info.reserve] && ["訂位", RESERVE[info.reserve]],
     phone && ["電話", `<a href="tel:${esc(phone.replace(/[^\d+]/g, ""))}">${esc(phone)}</a>`],
     site && ["網站", `<a href="${esc(site)}" target="_blank" rel="noopener nofollow">${esc(siteLabel)}</a>`],
     isRanked(r) && ["評分", `${esc(scoreText(r))}（${esc(r.score.samples)} 位作者）`],
@@ -320,6 +464,7 @@ function detailHtml(r) {
     <div class="row">
       <button id="fav-btn" type="button" aria-pressed="${faved}">${faved ? "已收藏" : "收藏"}</button>
       <a class="link-button" href="${esc(mapsUrl(r))}" target="_blank" rel="noopener">在 Google 地圖開啟</a>
+      ${booking ? `<a class="link-button" href="${esc(booking)}" target="_blank" rel="noopener nofollow">線上訂位</a>` : ""}
     </div>
     <dl>${facts.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("")}</dl>
     ${s.text ? `<h3>摘要</h3><p>${esc(s.text)}</p>` : ""}
@@ -365,7 +510,7 @@ function fillFilters() {
     state.shops.forEach((r) => [].concat(r[key] || []).forEach((v) => tally.set(v, (tally.get(v) || 0) + 1)));
     return [...tally].sort((a, b) => b[1] - a[1]);
   };
-  const options = (rows) => rows.map(([v, n]) => `<option value="${esc(v)}">${esc(v)}（${num(n)}）</option>`).join("");
+  const options = (rows) => rows.map(([v, n]) => `<option value="${esc(v)}">${esc(v)} ${num(n)}</option>`).join("");
   $("district").insertAdjacentHTML("beforeend", options(count("district")));
   $("cuisine").insertAdjacentHTML("beforeend", options(count("cuisine")));
   const total = (want) => state.shops.filter((r) => awardOk(r, want)).length;
@@ -408,11 +553,34 @@ async function init() {
     state.latest.length ? `近一年 ${num(state.latest.length)} 篇食記` : "",
     m.ptt_updated_at || m.osm_updated_at ? `${m.ptt_updated_at || m.osm_updated_at} 更新` : "",
   ].filter(Boolean).map((part) => `<span>${esc(part)}</span>`).join(" · ");
-  fillFilters(); applyFilters(); renderSide(); keyStatus();
+  if ($("sort").value === "near") $("sort").value = "score";  // 有些瀏覽器重新整理時會還原選單
+  fillFilters(); readUrl(); applyFilters(); renderSide(); keyStatus();
 
   let timer;
   $("search").addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(applyFilters, 150); });
-  ["district", "cuisine", "price", "michelin", "sort", "fav-only", "posts-only"].forEach((id) => $(id).addEventListener("change", applyFilters));
+  ["district", "cuisine", "price", "michelin", "fav-only", "posts-only"].forEach((id) => $(id).addEventListener("change", applyFilters));
+  $("sort").addEventListener("change", () => {
+    if ($("sort").value !== "near") { applyFilters(); return; }
+    $("sort").value = state.sort;  // 定位成功後才換成依距離
+    if (!state.here) { locate(); return; }
+    sortByNear();
+    applyFilters();
+  });
+  $("near").addEventListener("click", () => {
+    if (!state.here) { locate(); return; }
+    if ($("sort").value === "near") setHere(null);
+    else sortByNear();
+    applyFilters();
+  });
+  $("share").addEventListener("click", share);
+  $("reset").addEventListener("click", () => {
+    ["search", "district", "cuisine", "price", "michelin"].forEach((id) => { $(id).value = ""; });
+    ["fav-only", "posts-only"].forEach((id) => { $(id).checked = false; });
+    state.sortBefore = "score";
+    $("sort").value = state.here ? "near" : "score";
+    applyFilters();
+    $("search").focus({ preventScroll: true });
+  });
   $("controls").addEventListener("submit", (e) => { e.preventDefault(); applyFilters(); });
   $("more").addEventListener("click", () => {
     const from = state.shown;

@@ -19,7 +19,9 @@ PAYLOAD = {
          "score": {"overall": None, "samples": 1, "ranked": False}},
         {"id": "node-2", "name": "某某咖啡", "district": "士林區", "cuisine": ["咖啡"], "price": {"tier": "low", "basis": "type"}, "lat": 25.09, "lng": 121.52},
         {"id": "node-3", "name": "無座標小館", "district": "大安區",
-         "michelin": {"award": "bib", "year": 2026, "names": ["No Map"]}}],
+         "michelin": {"award": "bib", "year": 2026, "names": ["No Map"]},
+         "info": {"checked": "2026-12-21", "status": "暫停營業", "reserve": "online", "booking_url": "https://b.example/",
+                  "sources": {"price": "https://b.example/menu"}}}],
     "latest_posts": [
         {"title": "[食記] 台北 阿明", "url": "https://www.ptt.cc/x", "date": "2026-12-10", "source": "ptt",
          "author": "u", "push_count": 5},
@@ -104,6 +106,14 @@ class TestSearch(unittest.TestCase):
         self.assertTrue(title.startswith("好吃的 麵"))
         self.assertEqual(len(title), 200)
         self.assertTrue(shop["reviews"][0]["possibly_sponsored"])
+
+    def test_checked_info(self):
+        shop = core.get_restaurant(self.store, "node-3")["restaurant"]
+        self.assertEqual((shop["status"], shop["reservation"], shop["booking_url"]), ("暫停營業", "可線上訂位", "https://b.example/"))
+        self.assertEqual(shop["checked"], {"date": "2026-12-21", "sources": {"price": "https://b.example/menu"}})
+        price = core._price({"tier": "high", "basis": "curated", "amount": 3200, "note": "晚餐套餐"})
+        self.assertEqual((price["about_twd"], price["about"], price["estimated"]), (3200, "晚餐套餐", False))
+        self.assertNotIn("checked", core.get_restaurant(self.store, "node-1")["restaurant"])
 
     def test_posts(self):
         def urls(**kw):
