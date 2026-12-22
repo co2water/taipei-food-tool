@@ -11,6 +11,8 @@ import math
 import re
 import unicodedata
 
+from .cities import CITIES, city_of
+
 _CHAR_MAP = {
     "臺": "台", "麵": "面", "館": "馆", "廳": "厅", "飯": "饭", "燒": "烧",
     "鍋": "锅", "湯": "汤", "雞": "鸡", "魚": "鱼", "蝦": "虾", "豬": "猪",
@@ -33,6 +35,11 @@ _PLACE_WORDS = (
     "康寧", "成功", "文德", "關渡", "明德", "芝山", "社子", "延平", "迪化", "寧夏", "雙連",
     "民權", "大直", "三民", "南山", "漢來", "德惠", "延吉", "安和", "館前", "衡陽", "北醫",
     "建國", "民族", "承德", "基隆路", "東區", "車站", "百貨", "sogo", "南門", "北門",
+    # 新北市：永和、新店、金山之類也是常見店名開頭（永和豆漿、新店開幕），不列
+    "新北", "板橋", "三重", "中和", "新莊", "樹林", "鶯歌", "三峽", "淡水", "汐止", "瑞芳",
+    "土城", "蘆洲", "五股", "林口", "深坑", "石碇", "坪林", "三芝", "八里", "平溪", "貢寮",
+    "烏來", "府中", "新埔", "江子翠", "頂溪", "南勢角", "景安", "大坪林", "七張", "環球",
+    "頭前庄", "輔大", "丹鳳", "迴龍", "頂埔", "新板", "大遠百", "竹圍", "紅樹林",
 )
 _BRANCH_TAIL_RE = re.compile(
     r"^(?P<core>.{2,}?)(?P<branch>(?:%s)+(?:路|街)?[一二三四五六七]?(?:段)?(?:創始|旗艦|首)?店)$"
@@ -229,7 +236,7 @@ def match_items(items, restaurants, threshold=0.85):
     回傳 (matched, review_queue)：matched 為 [(item, restaurant, score)]，
     未達門檻者進 review_queue（含最佳候選與分數供人工判斷）。
     """
-    # 以店名雙字組建索引，只比對至少共用一組的店（全台北 1.4 萬家時逐家比太慢）
+    # 以店名雙字組建索引，只比對至少共用一組的店（台北加新北兩萬多家時逐家比太慢）
     index = {}
     for position, restaurant in enumerate(restaurants):
         for gram in _bigrams(normalize_name(restaurant.get("name", ""))):
@@ -239,8 +246,12 @@ def match_items(items, restaurants, threshold=0.85):
     for item in items:
         best, best_raw, rivals = None, -1.0, []
         grams = _bigrams(normalize_name(item.get("restaurant_name") or ""))
+        city = city_of(item.get("district")) or (
+            item.get("scope") if item.get("scope") in CITIES else None)
         for position in sorted({p for gram in grams for p in index.get(gram, ())}):
             restaurant = restaurants[position]
+            if city and city_of(restaurant.get("district")) not in (None, city):
+                continue  # 文章寫明是哪個市，另一個市的同名店不比
             raw = _raw_confidence(item, restaurant)
             if raw > best_raw + 1e-9:
                 best, best_raw, rivals = restaurant, raw, []

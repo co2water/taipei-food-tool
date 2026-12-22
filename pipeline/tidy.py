@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import re
 
-from .extract import TAIPEI_DISTRICTS
+from .cities import ALL_DISTRICTS
 
 # 店名關鍵字 -> 菜系。只收幾乎不會誤判的詞；前面的優先
 NAME_CUISINE = (
@@ -78,7 +78,7 @@ def prepare(restaurants, locator):
         district = locator.locate(r.get("lat"), r.get("lng"))
         if r.get("source") == "osm" and district:
             r["district"] = district  # 座標落點比手填的地址標籤可靠
-        elif r.get("district") not in TAIPEI_DISTRICTS:
+        elif r.get("district") not in ALL_DISTRICTS:
             r["district"] = district
         cuisine = clean_cuisine(r.get("cuisine"))
         guessed, source = guess_cuisine(r.get("name"), r.get("amenity"))
@@ -96,7 +96,7 @@ _PLACE_FIELDS = ("id", "name", "branch", "district", "cuisine", "cuisine_guessed
                  "chain", "tags", "summary", "score", "price", "michelin", "info")
 _POST_FIELDS = ("title", "url", "date", "author", "source", "push_count", "push", "boo",
                 "summary", "summary_source", "sponsored", "sponsored_suspected",
-                "district", "address", "roundup", "price")
+                "district", "city", "address", "roundup", "price")
 
 
 def _pick(item, fields):
@@ -111,7 +111,7 @@ def compact_post(post):
 
 
 def compact(restaurant):
-    """只留網站用得到、且有值的欄位（全台北約 1.4 萬家，檔案大小有感）。"""
+    """只留網站用得到、且有值的欄位（台北加新北兩萬多家，檔案大小有感）。"""
     out = _pick(restaurant, _PLACE_FIELDS)
     for field in ("lat", "lng"):
         if field in out:

@@ -8,7 +8,8 @@ from __future__ import annotations
 import re
 
 from . import addresses, matching
-from .extract import DISTRICT_SHORT, MARKETING_WORDS
+from .cities import AMBIGUOUS_SHORT, city_of
+from .extract import CITY_PREFIX, DISTRICT_SHORT, MARKETING_WORDS
 
 _SPLIT_RE = re.compile(r"[\s\[\]【】「」『』《》〈〉()（）|｜,，.。、!！?？~～:：;；\-–—_/／&＆+＋“”\"◆★♡》《]+")
 _BRANCH_IN_TITLE_RE = re.compile(r"([一-鿿A-Za-z0-9]{1,6})(?:門市|分店|店)")
@@ -17,13 +18,21 @@ SAME_PLACE_M = matching.SAME_PLACE_M
 _NOT_NAMES = {matching.fold(w) for w in MARKETING_WORDS + (
     "古早味", "預約制", "老麵店", "無菜單", "鴨血豆腐", "臭豆腐", "銅板美食", "下午茶", "宵夜", "手工",
     "隱藏版", "老字號", "必比登", "米其林", "高cp值", "家常菜", "好滋味", "好味道")}
-_DISTRICT_IN_TITLE_RE = re.compile(r"[台臺]北市?[\s\-—–。．.・|｜/／]*(%s)" % "|".join(DISTRICT_SHORT))
+_SEP = r"[\s\-—–。．.・|｜/／]"
+_DISTRICT_IN_TITLE_RE = re.compile(r"([台臺]北市?(?!橋)|新北市?(?!投))%s*(%s)(區)?(%s|$)?" % (
+    _SEP, "|".join(sorted(DISTRICT_SHORT, key=len, reverse=True)), _SEP))
 
 
 def district_in_title(title):
-    """「某某店 台北大同 …」→「大同區」。"""
-    match = _DISTRICT_IN_TITLE_RE.search(title or "")
-    return DISTRICT_SHORT[match.group(1)] if match else None
+    """「某某店 台北大同 …」→「大同區」、「醉餓漢堡 新北中和」→「中和區」。"""
+    for match in _DISTRICT_IN_TITLE_RE.finditer(title or ""):
+        district = DISTRICT_SHORT[match.group(2)]
+        prefix = CITY_PREFIX[match.group(1)]
+        # 「新北中山路」不是中山區；「台北新店」多半是「台北新開的店」；「台北永和豆漿」是店名
+        if city_of(district) == prefix or prefix == "taipei" and (
+                match.group(3) or match.group(4) is not None and match.group(2) not in AMBIGUOUS_SHORT):
+            return district
+    return None
 
 
 def _core(name):
@@ -87,11 +96,14 @@ class Locator:
     def find(self, item):
         """回傳 (店家, 信心, 依據)；無法確定回 (None, 0.0, 原因)。"""
         title = matching.fold(re.sub(_SPLIT_RE, "", item.get("title") or ""))
-        # 1. 電話或門牌相同，且標題裡有店名
+        district = item.get("district") or district_in_title(item.get("title"))
+        city = city_of(district) or (item.get("scope") if item.get("scope") in ("taipei", "new_taipei") else None)
+        # 1. 電話或門牌相同，且標題裡有店名（門牌 key 不含市區，兩市都有中山路，要再比區）
         for found, confidence, rule in (
                 (self.by_phone.get(item.get("phone")), 0.99, "phone"),
                 (self.by_street.get(addresses.street_key(item.get("address"))), 0.98, "address")):
-            named = [r for r in found or () if self.cores[id(r)] in title]
+            named = [r for r in found or () if self.cores[id(r)] in title
+                     and (rule == "phone" or not district or r.get("district") in (None, district))]
             if named:
                 longest = max(len(self.cores[id(r)]) for r in named)
                 named = [r for r in named if len(self.cores[id(r)]) == longest]
@@ -101,7 +113,10 @@ class Locator:
         named = self._named(item.get("title"))
         if not named:
             return None, 0.0, "name_not_found"
-        district = item.get("district") or district_in_title(item.get("title"))
+        if city and not district:  # 只知道是哪個市：另一個市的同名店不算
+            named = [r for r in named if city_of(r.get("district")) in (None, city)]
+            if not named:
+                return None, 0.0, "city_mismatch"
         if district:
             named = [r for r in named if r.get("district") == district]
             if not named:

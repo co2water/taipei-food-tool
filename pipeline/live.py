@@ -1,7 +1,7 @@
 """真實資料收集：帶本機快取，來源失敗時沿用上一版，不產出半成品。
 
-- OSM：預設 7 天才重抓一次全台北店家。
-- PTT：第一次回溯近一年的「台北」搜尋結果（約十多頁、每頁間隔 2 秒），
+- OSM：預設 7 天才重抓一次台北市、新北市全部店家（兩市分開抓、分開快取）。
+- PTT：第一次回溯近一年的「台北」「新北」與新北大區的搜尋結果（每頁間隔 2 秒），
   之後每天只抓到「整頁都看過」為止。
 快取在 data/.cache/（.gitignore 排除），GitHub Actions 用 actions/cache 保存，
 不 commit 進 repo。PTT 只存標題／日期／作者 ID／推文數／連結。
@@ -15,10 +15,17 @@ import urllib.error
 from datetime import date, timedelta
 from pathlib import Path
 
+from .cities import CITIES
 from .collectors import blogs, osm, ptt
+from .extract import classify_scope
 
 OSM_MAX_AGE_DAYS = 7
-OSM_MIN_POIS = 5000  # 台北市實際約 1.4 萬家；遠低於此視為回應不完整
+# 遠低於此視為回應不完整（2026-12 實測：台北市約 1.4 萬家，新北市約 7 千家）
+OSM_MIN_POIS = {"taipei": 5000, "new_taipei": 3500}
+OSM_CACHE = {"taipei": "osm.json", "new_taipei": "osm-new_taipei.json"}
+# PTT 標題多半寫「新北板橋」，但也有只寫「三重」的，大區各搜一次
+PTT_QUERIES = ("台北", "新北", "板橋", "三重", "中和", "永和", "新莊", "新店", "土城", "蘆洲",
+               "汐止", "淡水", "林口", "樹林")
 PTT_MAX_PAGES = 20
 PTT_KEEP_DAYS = 365
 BLOG_OVERLAP_DAYS = 3  # 增量抓取往回重疊幾天，接住晚發布或改期的文章
@@ -38,18 +45,18 @@ def _write(path, payload):
     path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
 
 
-def collect_osm(cache_dir, today=None, fetch=osm.fetch_city_restaurants):
+def collect_osm(cache_dir, today=None, fetch=osm.fetch_city_restaurants, city="taipei"):
     """回傳 (pois, 資料日期)。抓取失敗時沿用舊快取；連舊快取都沒有才拋錯。"""
     today = today or date.today()
-    path = Path(cache_dir) / "osm.json"
+    path = Path(cache_dir) / OSM_CACHE[city]
     cached = _read(path)
     if cached:
         age = (today - date.fromisoformat(cached["fetched_at"])).days
         if 0 <= age < OSM_MAX_AGE_DAYS:
             return cached["pois"], cached["fetched_at"]
     try:
-        pois = fetch()
-        if len(pois) < OSM_MIN_POIS:
+        pois = fetch(CITIES[city]["osm_name"])
+        if len(pois) < OSM_MIN_POIS[city]:
             raise ValueError(f"只取得 {len(pois)} 家，回應可能不完整")
     except (OSError, ValueError) as err:
         if not cached:
@@ -60,11 +67,32 @@ def collect_osm(cache_dir, today=None, fetch=osm.fetch_city_restaurants):
     return pois, today.isoformat()
 
 
+def collect_osm_all(cache_dir, today=None, fetch=osm.fetch_city_restaurants):
+    """兩市店家合併；資料日期取較舊的一市。
+
+    某市從沒抓成功過（剛加入、又碰上 Overpass 故障）時先略過它，不拖累另一市的每日更新；
+    兩市都沒有資料才拋錯。
+    """
+    pois, dates, error = [], [], None
+    for city in CITIES:
+        try:
+            found, fetched_at = collect_osm(cache_dir, today=today, fetch=fetch, city=city)
+        except (OSError, ValueError) as err:
+            print(f"{CITIES[city]['name']} OSM 沒有任何資料（{err}），這次先略過", file=sys.stderr)
+            error = err
+            continue
+        pois += found
+        dates.append(fetched_at)
+    if not dates:
+        raise error
+    return pois, min(dates)
+
+
 def collect_ptt(cache_dir, today=None, fetch=ptt.fetch_board_search,
-                max_pages=PTT_MAX_PAGES):
+                max_pages=PTT_MAX_PAGES, query="台北"):
     """回傳 (近一年食記類文章, 最後成功抓取日)。失敗時沿用快取，沒有快取就回空清單。"""
     today = today or date.today()
-    path = Path(cache_dir) / "ptt.json"
+    path = Path(cache_dir) / ("ptt.json" if query == "台北" else f"ptt-{query}.json")
     cached = _read(path) or {"fetched_at": None, "complete": False, "posts": []}
     oldest = (today - timedelta(days=PTT_KEEP_DAYS)).isoformat()
     posts = {p["url"]: p for p in cached["posts"]}
@@ -72,7 +100,7 @@ def collect_ptt(cache_dir, today=None, fetch=ptt.fetch_board_search,
     try:
         for page in range(1, max_pages + 1):
             try:
-                found = fetch("台北", page=page)
+                found = fetch(query, page=page)
             except urllib.error.HTTPError as err:
                 if err.code == 404 and page > 1:  # 已超過最後一頁
                     complete = True
@@ -94,6 +122,17 @@ def collect_ptt(cache_dir, today=None, fetch=ptt.fetch_board_search,
     return [dict(p) for p in kept if p["is_review"]], fetched_at
 
 
+def collect_ptt_all(cache_dir, today=None, fetch=ptt.fetch_board_search, queries=PTT_QUERIES):
+    """各搜尋詞的結果合併去重；抓取日取成功抓過的詞裡最舊的。"""
+    posts, dates = {}, []
+    for query in queries:
+        found, fetched_at = collect_ptt(cache_dir, today=today, fetch=fetch, query=query)
+        posts.update((p["url"], p) for p in found)
+        dates.append(fetched_at)
+    known = [d for d in dates if d]
+    return sorted(posts.values(), key=lambda p: p["date"] or "", reverse=True), min(known, default=None)
+
+
 def collect_blogs(cache_dir, today=None, config=BLOGS_PATH, fetch=blogs.fetch_posts):
     """回傳 (近一年文章, 各來源狀態)。某站失敗只影響該站，並沿用它的舊資料。"""
     today = today or date.today()
@@ -103,6 +142,11 @@ def collect_blogs(cache_dir, today=None, config=BLOGS_PATH, fetch=blogs.fetch_po
     collected, kept_all, status = {}, [], []
     for blog in json.loads(Path(config).read_text(encoding="utf-8"))["blogs"]:
         old = cached.get(blog["host"]) or {"fetched_at": None, "posts": []}
+        for post in old["posts"]:  # 0.5 以前的快取欄位叫 taipei_scope，當時新北一律算範圍外
+            if "taipei_scope" in post:
+                post["scope"] = post.pop("taipei_scope")
+                if post["scope"] != "taipei" and classify_scope(post["title"]) == "new_taipei":
+                    post["scope"] = "new_taipei"
         since = oldest
         if old["fetched_at"] and old.get("facts") == blogs.FACTS_VERSION:
             last = date.fromisoformat(old["fetched_at"]) - timedelta(days=BLOG_OVERLAP_DAYS)
@@ -123,6 +167,6 @@ def collect_blogs(cache_dir, today=None, config=BLOGS_PATH, fetch=blogs.fetch_po
         kept_all += [dict(p) for p in kept]
         status.append({"name": blog["name"], "url": f"https://{blog['host']}/",
                        "updated_at": fetched_at,
-                       "posts": sum(p["taipei_scope"] == "taipei" for p in kept)})
+                       "posts": sum(p.get("scope") in CITIES for p in kept)})
     _write(path, collected)  # 不在設定檔裡的來源會一併從快取移除
     return kept_all, status

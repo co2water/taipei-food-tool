@@ -3,7 +3,7 @@
 離線範例（不發任何網路請求，含 OSM 合併與店名抽取示範）：
     python3 -m pipeline.build --sample
 
-真實網站（OSM 全台北 + PTT 近一年，帶快取）：
+真實網站（OSM 台北市＋新北市 + PTT 近一年，帶快取）：
     python3 -m pipeline.build --live
 
 正式收集（需自行確認各來源條款與頻率）：
@@ -19,9 +19,11 @@ from pathlib import Path
 
 if __package__ in (None, ""):  # 允許 python3 pipeline/build.py 直接執行
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-    from pipeline import extract, geo, locate, matching, merge, michelin, placeid, prices, scoring, summarize, tidy
+    from pipeline import (cities, extract, geo, locate, matching, merge, michelin, placeid, prices,
+                          scoring, summarize, tidy)
 else:
-    from . import extract, geo, locate, matching, merge, michelin, placeid, prices, scoring, summarize, tidy
+    from . import (cities, extract, geo, locate, matching, merge, michelin, placeid, prices, scoring,
+                   summarize, tidy)
 
 ROOT = Path(__file__).resolve().parent.parent
 BLOG_THRESHOLD = 0.85
@@ -97,10 +99,10 @@ def build(seed_path, feed, out_path, queue_path, today=None, osm_pois=None,
         place_id_report, place_id_queue = placeid.map_place_ids(
             restaurants, place_id_search, today=today)
 
-    # 帶 taipei_scope 的是 collectors/blogs.py 已判定過地點的文章，走店名＋地點佐證的配對
-    located = [a for a in feed.get("blog_articles", []) if "taipei_scope" in a]
+    # 帶 scope 的是 collectors/blogs.py 已判定過地點的文章，走店名＋地點佐證的配對
+    located = [a for a in feed.get("blog_articles", []) if "scope" in a]
     blog_items = enrich_articles([a for a in feed.get("blog_articles", [])
-                                  if "taipei_scope" not in a])
+                                  if "scope" not in a])
     ptt_items = list(feed.get("ptt_posts", []))
 
     # 店名抽取：已帶 restaurant_name 者走既有路徑；抽不到進審核佇列不亂猜
@@ -114,12 +116,12 @@ def build(seed_path, feed, out_path, queue_path, today=None, osm_pois=None,
             found = locate.district_in_title(item.get("title"))
             if found:
                 item["district"] = found
-    # 非台北範圍（PTT Food 版多數食記在外縣市／國外）不對應、不進佇列，只計數
-    out_of_scope = [i for i in blog_items + ptt_items if i.get("taipei_scope") == "outside"]
-    blog_items = [i for i in blog_items if i.get("taipei_scope") != "outside"]
-    ptt_items = [i for i in ptt_items if i.get("taipei_scope") != "outside"]
-    no_name_blog = [i for i in no_name_blog if i.get("taipei_scope") != "outside"]
-    no_name_ptt = [i for i in no_name_ptt if i.get("taipei_scope") != "outside"]
+    # 台北、新北以外（PTT Food 版多數食記在外縣市／國外）不對應、不進佇列，只計數
+    out_of_scope = [i for i in blog_items + ptt_items if i.get("scope") == "outside"]
+    blog_items = [i for i in blog_items if i.get("scope") != "outside"]
+    ptt_items = [i for i in ptt_items if i.get("scope") != "outside"]
+    no_name_blog = [i for i in no_name_blog if i.get("scope") != "outside"]
+    no_name_ptt = [i for i in no_name_ptt if i.get("scope") != "outside"]
     named_blog = [i for i in blog_items if i.get("restaurant_name")]
     named_ptt = [i for i in ptt_items if i.get("restaurant_name")]
 
@@ -127,13 +129,13 @@ def build(seed_path, feed, out_path, queue_path, today=None, osm_pois=None,
     matched_ptt, queue_ptt = matching.match_items(named_ptt, restaurants, PTT_THRESHOLD)
     if live_meta is not None:
         locator = locate.Locator(restaurants)
-        in_taipei = [a for a in located if a["taipei_scope"] == "taipei"]
-        out_of_scope += [a for a in located if a["taipei_scope"] == "outside"]
+        in_scope = [a for a in located if a["scope"] in cities.CITIES]
+        out_of_scope += [a for a in located if a["scope"] == "outside"]
         # 懶人包一篇寫很多家，不歸給任何一家，只列在最新食記
-        found, missed = _locate([a for a in in_taipei if not a.get("roundup")], locator)
+        found, missed = _locate([a for a in in_scope if not a.get("roundup")], locator)
         matched_blog += found
         queue_blog += missed
-        blog_items += in_taipei
+        blog_items += in_scope
         # PTT 標題猜店名沒對到的，再反過來用現有店名找一次
         found, _ = _locate([q["item"] for q in queue_ptt] + no_name_ptt, locator)
         matched_ptt += found
@@ -201,7 +203,12 @@ def build(seed_path, feed, out_path, queue_path, today=None, osm_pois=None,
         output["meta"]["michelin"] = {"year": guide["meta"]["year"], **michelin_report}
         output["meta"]["matched_ptt"] = len(matched_ptt)
         output["meta"]["matched_blog"] = len(matched_blog)
+        output["meta"]["cities"] = {c["name"]: list(c["districts"]) for c in cities.CITIES.values()}
         linked = {i["url"]: r["id"] for i, r, _ in matched_ptt + matched_blog}
+        for item in ptt_items + blog_items:  # 文章屬於哪個市：先看區，再看標題判定
+            city = cities.city_of(item.get("district")) or item.get("scope")
+            if city in cities.CITIES:
+                item["city"] = cities.city_name(city)
         # 還沒對應到店家的食記也列出來，讀者仍可點原文
         output["latest_posts"] = [
             {**tidy.compact_post(i), **({"restaurant_id": linked[i["url"]]}
@@ -267,10 +274,10 @@ def collect_live(args):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description="台北餐廳評論整合：資料建置")
+    parser = argparse.ArgumentParser(description="台北、新北餐廳評論整合：資料建置")
     parser.add_argument("--sample", action="store_true", help="用範例資料離線建置（不發網路請求）")
     parser.add_argument("--live", action="store_true",
-                        help="真實建置：OSM 全台北 + PTT 近一年，帶快取與失敗沿用上一版")
+                        help="真實建置：OSM 台北市＋新北市 + PTT 近一年，帶快取與失敗沿用上一版")
     parser.add_argument("--seed", default=str(ROOT / "data" / "seed.json"))
     parser.add_argument("--feed", default=str(ROOT / "data" / "sample-feed.json"))
     parser.add_argument("--osm-fixture", default=str(ROOT / "data" / "sample-osm.json"),
@@ -349,8 +356,8 @@ def main(argv=None):
             from . import live
             from .collectors import rss
 
-        osm_pois, osm_date = live.collect_osm(args.cache_dir)
-        posts, ptt_date = live.collect_ptt(args.cache_dir)
+        osm_pois, osm_date = live.collect_osm_all(args.cache_dir)
+        posts, ptt_date = live.collect_ptt_all(args.cache_dir)
         articles, blog_status = live.collect_blogs(args.cache_dir)
         feed = {"blog_articles": articles, "ptt_posts": posts}
         for url in args.rss_url or []:
@@ -359,7 +366,7 @@ def main(argv=None):
                      "ptt_posts": len(posts), "blogs": blog_status,
                      "min_articles": scoring.MIN_ARTICLES}
         print(f"OSM {len(osm_pois)} 家（{osm_date}）、PTT 近一年食記 {len(posts)} 篇（{ptt_date}）、"
-              f"部落格台北文章 {sum(b['posts'] for b in blog_status)} 篇")
+              f"部落格台北、新北文章 {sum(b['posts'] for b in blog_status)} 篇")
     elif args.sample:
         if __package__ in (None, ""):
             from pipeline.collectors import osm as osm_collector
@@ -390,7 +397,7 @@ def main(argv=None):
         f"（OSM 合併 {result['osm_merged']} 筆、新增 {result['osm_added']} 家），"
         f"部落格對應 {result['matched_blog']} 篇（抽取店名 {result['extracted_blog']} 篇），"
         f"PTT 對應 {result['matched_ptt']} 篇（抽取店名 {result['extracted_ptt']} 篇），"
-        f"審核佇列 {result['queued']} 筆，非台北範圍略過 {result['out_of_scope']} 篇"
+        f"審核佇列 {result['queued']} 筆，台北新北以外略過 {result['out_of_scope']} 篇"
     )
     if place_id_search is not None:
         print(f"Place ID 對應：查詢 {result['place_id_searches']} 家、"

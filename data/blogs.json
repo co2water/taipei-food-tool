@@ -1,7 +1,7 @@
 {
   "meta": {
     "description": "部落格來源。type=wordpress 用網站公開的 REST API（一次 100 篇，請求最少）；type=rss 用 RSS。只公開標題、連結、日期與店家事實（店名、地址），不存內文。",
-    "reviewed_at": "2026-12-15",
+    "reviewed_at": "2026-12-22",
     "rule": "加入前確認：robots.txt 對一般程式允許該路徑、站方沒有聲明禁止使用、沒有用防護機制擋下。站方要求移除時刪掉該筆即可。",
     "rejected": {
       "ifunny.blog": "robots.txt 禁止 feed",
@@ -16,7 +16,7 @@
     {"name": "周花花，甲飽沒", "host": "tenjo.tw", "type": "wordpress", "category": 37},
     {"name": "Nash，神之領域", "host": "nash.tw", "type": "wordpress"},
     {"name": "領隊Sky", "host": "taiwantour.net", "type": "wordpress", "category": 7},
-    {"name": "viviyu小世界", "host": "viviyu.com", "type": "wordpress", "category": 15},
-    {"name": "跳躍的宅男", "host": "jumpman.tw", "type": "rss", "feed": "https://jumpman.tw/tag/台北美食/feed/"}
+    {"name": "viviyu小世界", "host": "viviyu.com", "type": "wordpress", "category": [15, 8117]},
+    {"name": "跳躍的宅男", "host": "jumpman.tw", "type": "rss", "feed": ["https://jumpman.tw/tag/台北美食/feed/", "https://jumpman.tw/tag/新北市美食/feed/"]}
   ]
 }

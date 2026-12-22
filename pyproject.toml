@@ -1,8 +1,8 @@
 # 這個套件只包含 MCP 伺服器；pipeline/ 與網站維持零依賴，不需要安裝。
 [project]
 name = "taipei-food-mcp"
-version = "0.5.0"
-description = "MCP server for Taipei restaurants and food-review links (OpenStreetMap, PTT Food, food blogs)."
+version = "0.6.0"
+description = "MCP server for Taipei and New Taipei restaurants and food-review links (OpenStreetMap, PTT Food, food blogs)."
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]

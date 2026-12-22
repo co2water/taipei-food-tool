@@ -8,16 +8,16 @@ from __future__ import annotations
 import re
 
 from . import matching
+from .cities import AMBIGUOUS_SHORT, ALL_DISTRICTS, CITIES, SAFE_SHORT, SHORT, city_of
 
-TAIPEI_DISTRICTS = (
-    "中正區", "大同區", "中山區", "松山區", "大安區", "萬華區",
-    "信義區", "士林區", "北投區", "內湖區", "南港區", "文山區",
-)
+TAIPEI_DISTRICTS = CITIES["taipei"]["districts"]
+DISTRICTS = ALL_DISTRICTS  # 台北市 12 區 + 新北市 29 區
 OTHER_AREAS = (
-    "台北", "臺北", "台北市", "臺北市", "新北", "新北市", "板橋", "中和", "永和",
+    "新北投", "台北", "臺北", "台北市", "臺北市", "新北", "新北市", "板橋", "中和", "永和",
     "新莊", "三重", "蘆洲", "淡水", "汐止", "基隆", "桃園", "中壢", "新竹",
     "台中", "臺中", "台南", "臺南", "高雄", "宜蘭", "東區", "西區", "南區", "北區",
-)
+) + tuple(s for s, d in SHORT.items() if city_of(d) == "new_taipei" and s not in AMBIGUOUS_SHORT
+          and s not in ("板橋", "中和", "永和", "新莊", "三重", "蘆洲", "淡水", "汐止"))
 CUISINE_WORDS = (
     "火鍋", "麻辣鍋", "涮涮鍋", "拉麵", "燒肉", "燒烤", "咖啡", "甜點", "壽司",
     "牛肉麵", "小吃", "早餐", "早午餐", "下午茶", "吃到飽", "自助餐", "居酒屋",
@@ -32,12 +32,16 @@ MARKETING_WORDS = (
     "總整理", "精選", "排行榜", "top", "cp值", "高cp", "平價", "奢華",
     "約會", "聚餐", "慶生", "打卡", "網美", "隱藏版", "在地人", "老饕",
 )
-DISTRICT_SHORT = {d[:-1]: d for d in TAIPEI_DISTRICTS}  # 南港 -> 南港區
-# 台北市以外的台灣縣市與常見國外地點（PTT Food 版非台北食記占多數，
-# 標題開頭是這些地點時判定為範圍外，不進台北餐廳對應與審核佇列）
+DISTRICT_SHORT = SHORT  # 南港 -> 南港區、板橋 -> 板橋區
+# 標題開頭的市名 -> 城市代碼；「新北投」是台北市北投區的地名，不是新北市
+CITY_PREFIX = {"台北市": "taipei", "臺北市": "taipei", "台北": "taipei", "臺北": "taipei",
+               "新北市": "new_taipei", "新北": "new_taipei"}
+# 「台北橋」在三重與大同區之間（捷運台北橋站在三重），不當成台北市
+_CITY_ALT = r"(?:台北市|臺北市|新北市|台北(?!橋)|臺北(?!橋)|新北(?!投))"
+# 台北市、新北市以外的台灣縣市與常見國外地點（PTT Food 版的食記多半在這些地方，
+# 標題開頭是這些地點時判定為範圍外，不進餐廳對應與審核佇列）
 OTHER_CITIES = (
-    "新北市", "新北", "板橋", "中和", "永和", "新莊", "三重", "蘆洲", "淡水",
-    "汐止", "基隆", "桃園", "中壢", "新竹", "苗栗", "台中", "臺中", "彰化",
+    "基隆", "桃園", "中壢", "新竹", "苗栗", "台中", "臺中", "彰化",
     "南投", "雲林", "嘉義", "台南", "臺南", "高雄", "屏東", "宜蘭", "花蓮",
     "台東", "臺東", "澎湖", "金門", "馬祖",
 )
@@ -51,7 +55,7 @@ FOREIGN_PLACES = (
 _LOCATION_SEPARATOR = r"[\s\-–—。\.、:：/／|｜~～]+"
 _STOP_EXACT = {
     matching.normalize_name(w)
-    for w in TAIPEI_DISTRICTS + tuple(DISTRICT_SHORT) + OTHER_AREAS
+    for w in DISTRICTS + tuple(DISTRICT_SHORT) + OTHER_AREAS
     + CUISINE_WORDS + MARKETING_WORDS
 }
 _TRAILING_DESCRIPTORS = (
@@ -66,11 +70,11 @@ _SEPARATORS = re.compile(r"[|｜\-–—~～:：/／、,，;；]")
 _QUOTED_RE = re.compile(r"[「『《“]([^」』》”]{2,20})[」』》”]")
 _LABELED_RE = re.compile(r"(?:店名|餐廳名稱|餐廳|店家)\s*[:：]\s*([^\n,，。;；|｜]{2,24})")
 _ADDRESS_RE = re.compile(
-    r"(?:地址|店址)\s*[:：]?\s*((?:台北市|臺北市)?[\u4e00-\u9fff]{2}區[^\n,，。;；]{2,30})"
+    r"(?:地址|店址)\s*[:：]?\s*((?:台北市|臺北市|新北市)?[\u4e00-\u9fff]{2}區[^\n,，。;；]{2,30})"
 )
 _ADDRESS_NEIGHBOR_RE = re.compile(
     r"([\u4e00-\u9fffA-Za-z0-9]{2,14}?)(?:位於|位在|座落在|就在)\s*"
-    r"((?:台北市|臺北市)?[\u4e00-\u9fff]{2}區[^\s,，。;；]{2,24})"
+    r"((?:台北市|臺北市|新北市)?[\u4e00-\u9fff]{2}區[^\s,，。;；]{2,24})"
 )
 _BRANCH_TAIL_RE = re.compile(
     r"^(?P<name>.{2,}?)[\s（(](?P<branch>[\u4e00-\u9fffA-Za-z0-9]{1,8}店)[）)]?$"
@@ -92,10 +96,10 @@ def _strip_bracket_prefix(title):
 
 def _district_in(text):
     text = text or ""
-    for district in TAIPEI_DISTRICTS:
+    for district in DISTRICTS:
         if district in text:
             return district
-    # 短稱（南港/信義）只在整段或括號內容時採用，避免店名含地名誤判
+    # 短稱（南港/板橋）只在整段或括號內容時採用，避免店名含地名誤判
     stripped = text.strip(" 【】[]()（）")
     return DISTRICT_SHORT.get(stripped)
 
@@ -104,7 +108,7 @@ def _clean_candidate(raw):
     """清理候選字串：剝地區前綴、行銷/描述尾詞、分店後綴。回傳 (name, branch)。"""
     text = (raw or "").strip(" \t\r\n-–—|｜:：/／、,，。;；!！?？~～")
     text = re.sub(r"^[【\[(（][^\]】)）]*[\]】)）]\s*", "", text)
-    for area in sorted(OTHER_AREAS + TAIPEI_DISTRICTS, key=len, reverse=True):
+    for area in sorted(OTHER_AREAS + DISTRICTS, key=len, reverse=True):
         if text.startswith(area):
             rest = text[len(area):].lstrip(" -–—|｜:：/／、,，的")
             if len(rest) >= 2:
@@ -137,7 +141,7 @@ def _clean_candidate(raw):
     if branch is None:
         # 無空格分店尾綴只認已知地標／行政區，避免把店名本身的「X店」切掉
         known = ("大巨蛋店", "台北漢來店", "漢來店", "總店", "本店", "旗艦店") + tuple(
-            f"{short}店" for short in DISTRICT_SHORT
+            f"{short}店" for short in SAFE_SHORT
         )
         for suffix in sorted(known, key=len, reverse=True):
             if text.endswith(suffix) and len(text) > len(suffix) + 1:
@@ -194,33 +198,43 @@ def _add(candidates, raw, confidence, rule, district=None):
 def _location_prefix(rest):
     """解析標題開頭的地點前綴（PTT 實測格式）。
 
-    回傳 (剩餘標題, district, scope)，scope 為 "taipei" / "outside" / None。
-    例：「台北大安 濟南鮮湯包…」「台北大安—印渡風情」「台北 中山 雞家莊」
+    回傳 (剩餘標題, district, scope)，scope 為 "taipei" / "new_taipei" / "outside" / None。
+    例：「台北大安 濟南鮮湯包…」「台北大安—印渡風情」「新北市板橋區。關仔嶺桶仔雞」
     「桃園市中壢區。Pairrrrrr Cafe」「高雄.鼓山 - 丹丹漢堡」「札幌 根室花丸…」
     """
     text = (rest or "").strip()
     district_alt = "|".join(sorted(DISTRICT_SHORT, key=len, reverse=True))
-    # 台北 + 行政區（大安 / 大安區），可有可無分隔符
+    match = re.match(rf"^(?:{_CITY_ALT}\s*)?新北投(?:{_LOCATION_SEPARATOR}|(?=[\u4e00-\u9fffA-Za-z]))(.+)$", text)
+    if match:  # 北投區的新北投
+        return match.group(1).strip(), "北投區", "taipei"
+    # 市名 + 行政區（大安 / 大安區 / 新北板橋），可有可無分隔符
     match = re.match(
-        rf"^(?:台北市|臺北市|台北|臺北)\s*({district_alt})(?:區)?"
-        rf"(?:{_LOCATION_SEPARATOR}|(?=[\u4e00-\u9fffA-Za-z]))(.+)$",
+        rf"^({_CITY_ALT})\s*({district_alt})(區)?"
+        rf"({_LOCATION_SEPARATOR}|(?=[\u4e00-\u9fffA-Za-z]))(.+)$",
         text,
     )
     if match:
-        return match.group(2).strip(), DISTRICT_SHORT[match.group(1)], "taipei"
-    # 台北 + 菜系。…-店名（如「台北燒肉。信義新光三越A4-樂軒松阪亭」）
-    match = re.match(rf"^(?:台北市|臺北市|台北|臺北)(?:{_LOCATION_SEPARATOR})(.+)$", text)
+        district = DISTRICT_SHORT[match.group(2)]
+        prefix_city = CITY_PREFIX[match.group(1)]
+        # 「台北板橋 某店」是口語寫法，以區為準；但「台北 永和豆漿」「台北新店（新開的店）」
+        # 「新北中山路」都不是那個區：跨市時要寫「區」，或區名後面有分隔符且不是容易誤會的短稱
+        if city_of(district) == prefix_city or prefix_city == "taipei" and (
+                match.group(3) or match.group(4) and match.group(2) not in AMBIGUOUS_SHORT):
+            return match.group(5).strip(), district, city_of(district)
+    # 市名 + 菜系。…-店名（如「台北燒肉。信義新光三越A4-樂軒松阪亭」）
+    match = re.match(rf"^({_CITY_ALT})(?:{_LOCATION_SEPARATOR})(.+)$", text)
     if match:
-        return match.group(1).strip(), None, "taipei"
-    match = re.match(r"^(?:台北市|臺北市|台北|臺北)(?=[\u4e00-\u9fffA-Za-z])(.+)$", text)
-    if match and not any(match.group(1).startswith(w) for w in CUISINE_WORDS):
-        return match.group(1).strip(), None, "taipei"
-    # 行政區開頭（大安區 / 大安 + 分隔符）
+        return match.group(2).strip(), None, CITY_PREFIX[match.group(1)]
+    match = re.match(rf"^({_CITY_ALT})(?=[\u4e00-\u9fffA-Za-z])(.+)$", text)
+    if match and not any(match.group(2).startswith(w) for w in CUISINE_WORDS):
+        return match.group(2).strip(), None, CITY_PREFIX[match.group(1)]
+    # 行政區開頭（大安區 / 大安 + 分隔符）；容易誤會的短稱（新店、金山）要寫「區」
     match = re.match(
-        rf"^({district_alt})(?:區)?{_LOCATION_SEPARATOR}(.+)$", text
+        rf"^({district_alt})(區)?{_LOCATION_SEPARATOR}(.+)$", text
     )
-    if match:
-        return match.group(2).strip(), DISTRICT_SHORT[match.group(1)], "taipei"
+    if match and (match.group(2) or match.group(1) not in AMBIGUOUS_SHORT):
+        district = DISTRICT_SHORT[match.group(1)]
+        return match.group(3).strip(), district, city_of(district)
     # 其他縣市：X市Y區。店名 / 高雄.鼓山 - 店名 / 新竹 店名
     match = re.match(rf"^[\u4e00-\u9fff]{{2}}市[\u4e00-\u9fff]{{1,4}}區{_LOCATION_SEPARATOR}(.+)$", text)
     if match:
@@ -240,32 +254,60 @@ def _location_prefix(rest):
     return text, None, None
 
 
-def classify_taipei_scope(title="", body=""):
-    """判定文章是否屬台北市範圍："taipei" / "outside" / "unknown"。
+_CITY_SIGNALS = (
+    (re.compile(r"台北市|臺北市"), "taipei"),
+    (re.compile(r"新北市"), "new_taipei"),
+    (re.compile("|".join(DISTRICTS)), None),  # 依區判定城市
+    (re.compile(r"(?:台北|臺北)(?!橋)\s*(?:%s)" % "|".join(
+        s for s, d in SAFE_SHORT.items() if city_of(d) == "taipei")), "taipei"),
+    (_GENERIC_TAIPEI := re.compile(r"(?:台北|臺北)(?:美食|餐廳)"), "taipei"),
+    (re.compile(r"新北(?!投)\s*(?:美食|餐廳|%s)" % "|".join(
+        s for s, d in SHORT.items() if city_of(d) == "new_taipei")), "new_taipei"),
+)
+# 部落格常把新北的店也標「台北美食」：標題另有新北的區名時不判定（樹林、三峽常是一般詞，不算）
+_NEW_TAIPEI_HINT = re.compile("|".join(
+    s for s, d in SAFE_SHORT.items() if city_of(d) == "new_taipei" and s not in ("樹林", "三峽")))
+
+
+def classify_scope(title="", body=""):
+    """判定文章屬於哪個城市："taipei" / "new_taipei" / "outside" / "unknown"。
 
     標題開頭地點前綴優先（「[新竹] …～台北30年老店」是新竹，不是台北）；
-    無前綴時看台北／行政區／台北市地址訊號；都沒有回 unknown（不亂猜，
+    無前綴時看市名／行政區／地址訊號，取最早出現的；都沒有回 unknown（不亂猜，
     仍進對應／審核佇列）。航空、機場貴賓室類直接 outside。
     """
     rest, brackets = _strip_bracket_prefix(title)
     for bracket in brackets:
         if bracket in OTHER_CITIES or bracket in FOREIGN_PLACES:
             return "outside"
-        if _district_in(bracket) or bracket in ("台北", "臺北", "台北市", "臺北市"):
-            return "taipei"
+        district = _district_in(bracket)
+        if district:
+            return city_of(district)
+        match = re.match(_CITY_ALT, bracket)
+        if match and not bracket.startswith("新北投"):
+            if not (CITY_PREFIX[match.group(0)] == "taipei" and _GENERIC_TAIPEI.match(bracket)
+                    and _NEW_TAIPEI_HINT.search(title)):
+                return CITY_PREFIX[match.group(0)]
     if re.search(r"航空|貴賓室|機場", rest):
         return "outside"
     _, _, scope = _location_prefix(rest)
     if scope:
         return scope
-    if rest.startswith(("台北", "臺北")):
-        return "taipei"
+    match = re.match(_CITY_ALT, rest)
+    if match:  # 「台北燒肉。某店」
+        return CITY_PREFIX[match.group(0)]
     text = f"{title} {body}"
-    if re.search(r"台北市|臺北市", text) or any(d in text for d in TAIPEI_DISTRICTS):
-        return "taipei"
-    if re.search(r"(?:台北|臺北)(?:美食|餐廳|大安|信義|中山|松山|中正|大同|萬華|士林|北投|內湖|南港|文山)", text):
-        return "taipei"
-    return "unknown"
+    found = []
+    for pattern, city in _CITY_SIGNALS:
+        match = pattern.search(text)
+        if match:
+            found.append((match.start(), city or city_of(match.group(0)), pattern is _GENERIC_TAIPEI))
+    if not found:
+        return "unknown"
+    first = min(found)
+    if first[2] and _NEW_TAIPEI_HINT.search(title):
+        return "unknown"
+    return first[1]
 
 
 def _name_from_segment(segment):
@@ -386,7 +428,7 @@ def attach_extraction(items, min_confidence=0.6):
     extracted = 0
     no_name = []
     for item in items:
-        item["taipei_scope"] = classify_taipei_scope(
+        item["scope"] = classify_scope(
             item.get("title", ""), item.get("body") or item.get("summary") or ""
         )
         if item.get("restaurant_name"):

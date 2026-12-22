@@ -3,10 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>台北餐廳地圖｜食記與店家資料</title>
-<meta name="description" content="台北市 12 區的餐廳、咖啡店與小吃，附 PTT 美食版與美食部落格近一年的食記連結。可依距離排序，資料每日更新，開放原始碼。">
-<meta property="og:title" content="台北餐廳地圖｜食記與店家資料">
-<meta property="og:description" content="台北市 12 區的餐廳、咖啡店與小吃，附 PTT 美食版與美食部落格近一年的食記連結。">
+<title>大台北餐廳地圖｜食記與店家資料</title>
+<meta name="description" content="台北市 12 區與新北市 29 區的餐廳、咖啡店與小吃，附 PTT 美食版與美食部落格近一年的食記連結。可依距離排序，資料每日更新，開放原始碼。">
+<meta property="og:title" content="大台北餐廳地圖｜食記與店家資料">
+<meta property="og:description" content="台北市 12 區與新北市 29 區的餐廳、咖啡店與小吃，附 PTT 美食版與美食部落格近一年的食記連結。">
 <meta property="og:type" content="website">
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
@@ -19,14 +19,14 @@
 </head>
 <body>
 <header class="masthead">
-  <h1>台北餐廳地圖</h1>
-  <p id="facts" class="facts">台北市 12 區的店家資料與食記</p>
+  <h1>大台北餐廳地圖</h1>
+  <p id="facts" class="facts">台北市、新北市的店家資料與食記</p>
 </header>
 
 <form class="controls" id="controls" role="search" aria-label="搜尋與篩選">
   <input id="search" type="search" placeholder="店名或路名" aria-label="搜尋店名、菜系或路名" autocomplete="off">
   <button id="near" type="button" class="near" aria-pressed="false" aria-label="附近的店，離我最近的排前面">附近</button>
-  <select id="district" aria-label="行政區"><option value="">全部行政區</option></select>
+  <select id="district" aria-label="地區"><option value="">全部地區</option></select>
   <select id="cuisine" aria-label="菜系"><option value="">全部菜系</option></select>
   <select id="price" aria-label="每人費用">
     <option value="">每人費用不限</option>
@@ -80,7 +80,7 @@
       <p id="ranking-note" class="note"></p>
     </section>
     <section aria-labelledby="latest-title">
-      <h2 id="latest-title">最新台北食記</h2>
+      <h2 id="latest-title">最新食記</h2>
       <ul id="latest" class="posts"></ul>
       <button id="latest-more" type="button" class="text-button" hidden>顯示更多食記</button>
     </section>
@@ -104,7 +104,7 @@
 </dialog>
 
 <footer>
-  <p>店家資料 © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap 貢獻者</a>（ODbL），由志工維護；部分座標取自臺北市門牌位置數值資料。可能有歇業或搬遷未更新的店，出發前請再確認。</p>
+  <p>店家資料 © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap 貢獻者</a>（ODbL），由志工維護；部分座標取自臺北市門牌位置數值資料與 OpenStreetMap 門牌點。可能有歇業或搬遷未更新的店，出發前請再確認。</p>
   <p>食記著作權屬原作者，本站只列標題、日期、作者、推文數、店址與連結。來源：PTT 美食版<span id="blog-sources"></span>。作者或店家要求移除，請<a href="https://github.com/co2water/taipei-food-tool/issues/new/choose">開 Issue</a>。</p>
   <p id="michelin-source" hidden></p>
   <p><a href="https://github.com/co2water/taipei-food-tool">原始碼（MIT）</a> · <a href="https://github.com/co2water/taipei-food-tool/blob/main/docs/DATA_POLICY.md">資料政策</a> · <a href="data/restaurants.json">下載資料</a> · <a href="https://github.com/co2water/taipei-food-tool#mcp">讓 AI agent 連接（MCP）</a></p>

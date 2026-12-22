@@ -1,5 +1,5 @@
 "use strict";
-/* 台北餐廳地圖前端：vanilla JS，無建置步驟。
+/* 大台北餐廳地圖前端：vanilla JS，無建置步驟。
    Google Places 為 BYOK：key 只存 localStorage，詳情頁即時抓取，不保存回傳資料。
    Dcard 僅外連搜尋，不蒐集內容。 */
 
@@ -7,7 +7,8 @@ const REPO = "https://github.com/co2water/taipei-food-tool";
 const SITE_TITLE = document.title;
 const PAGE = 60;
 const LATEST_PAGE = 12;
-const TAIPEI_CENTER = [25.06, 121.55];
+const TAIPEI_CENTER = [25.04, 121.52];  // 台北、新北兩市的中間一帶
+const SITE_NAME = "大台北餐廳地圖";
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) =>
@@ -31,7 +32,10 @@ const state = {
   view: "list", list: [], shown: PAGE, latestShown: LATEST_PAGE, map: null, layer: null, mapped: null,
   here: null, hereMark: null,  // 使用者位置只留在記憶體，不儲存
   locating: false, sort: "score", sortBefore: "score",  // sort 是目前套用的排序；sortBefore 是開啟「附近」前的
+  cityOf: new Map(),  // 行政區 -> 市名，來自 meta.cities
 };
+/* 地區選單的值可以是市名（台北市、新北市）或行政區 */
+const placeOk = (place, district, city) => !place || place === district || place === city;
 
 const title = (r) => `${r.name}${r.branch && !r.name.includes(r.branch) ? `（${r.branch}）` : ""}`;
 const postsOf = (r) => [...(r.articles || []), ...(r.ptt_posts || [])];
@@ -80,13 +84,14 @@ function distanceText(m) {
   return `${m < 9950 ? (m / 1000).toFixed(1) : num(Math.round(m / 1000))} 公里`;
 }
 const kindText = (r) => (r.cuisine || []).join("、");
-const shortAddress = (r) => r.address.replace(/^\d{3,6}\s*/, "").replace(/^[台臺]北市/, "").replace(r.district || "", "");
+const shortAddress = (r) => r.address.replace(/^\d{3,6}\s*/, "").replace(/^(?:[台臺]北市|新北市)/, "").replace(r.district || "", "");
+const cityText = (district) => state.cityOf.get(district) || "";
 
 function prepare(r) {
   const posts = postsOf(r);
   r._posts = posts.length;
   r._latest = posts.reduce((max, p) => ((p.date || "") > max ? p.date : max), "");
-  r._text = fold([r.name, r.branch, r.district, r.address, ...(r.cuisine || []), ...(r.tags || []),
+  r._text = fold([r.name, r.branch, r._city, r.district, r.address, ...(r.cuisine || []), ...(r.tags || []),
     ...(r.michelin ? [awardOf(r) && awardOf(r).label, "米其林", ...(r.michelin.names || [])] : [])].join(" "));
   // 沒有食記的店：資料越完整越前面，連鎖店往後放
   r._info = [(r.cuisine || []).length, r.opening_hours, r.address, r.phone, r.website]
@@ -145,7 +150,7 @@ async function share() {
   const extra = [$("fav-only").checked ? "收藏只存在你的瀏覽器，連結不含這個條件。" : "",
     $("sort").value === "near" ? "連結不含你的位置，對方看到的順序會不同。" : ""].join("");
   if (navigator.share && matchMedia("(pointer: coarse)").matches) {
-    try { await navigator.share({ title: `${filterLabel()}｜台北餐廳地圖`, url }); notice(extra); return; } catch (err) {
+    try { await navigator.share({ title: `${filterLabel()}｜${SITE_NAME}`, url }); notice(extra); return; } catch (err) {
       if (err.name === "AbortError") return;  // 使用者自己取消
     }
   }
@@ -190,8 +195,8 @@ function locate() {
     setHere({ lat: coords.latitude, lng: coords.longitude });
     if ($("sort").value === sortThen) sortByNear();  // 等待時自己改了排序，就照自己選的
     applyFilters();
-    const far = metersTo({ lat: TAIPEI_CENTER[0], lng: TAIPEI_CENTER[1] }, state.here) > 40000;
-    notice(far ? "你目前不在台北附近，仍依距離由近到遠排列。"
+    const far = metersTo({ lat: TAIPEI_CENTER[0], lng: TAIPEI_CENTER[1] }, state.here) > 50000;
+    notice(far ? "你目前不在台北、新北附近，仍依距離由近到遠排列。"
       : `距離是直線距離${coords.accuracy > 500 ? `，這次定位的誤差約 ${distanceText(coords.accuracy)}` : ""}。本站不會收到或儲存你的位置；開啟地圖時，會向 OpenStreetMap 下載附近的圖磚。`);
   }, (err) => { fail(LOCATE_ERRORS[err.code] || LOCATE_ERRORS[2]); },
   { enableHighAccuracy: true, timeout: 12000, maximumAge: 60000 });
@@ -207,7 +212,7 @@ function applyFilters() {
   const favOnly = $("fav-only").checked;
   const postsOnly = $("posts-only").checked;
   const matched = state.shops.filter((r) =>
-    (!district || r.district === district)
+    placeOk(district, r.district, r._city)
     && (!cuisine || (r.cuisine || []).includes(cuisine))
     && awardOk(r, michelin)
     && (!favOnly || state.favorites.has(r.id))
@@ -218,7 +223,7 @@ function applyFilters() {
   state.unpriced = price ? matched.filter((r) => !r.price).length : 0;
   state.shown = PAGE;
   // 食記清單跟著搜尋與行政區走：很多店 OSM 沒收錄，只找得到食記
-  state.posts = state.latest.filter((p) => (!district || p.district === district) && priceOk(p)
+  state.posts = state.latest.filter((p) => placeOk(district, p.district, p.city || cityText(p.district)) && priceOk(p)
     && (!michelin || (state.byId.has(p.restaurant_id) && awardOk(state.byId.get(p.restaurant_id), michelin)))
     && words.every((w) => p._text.includes(w)));
   state.latestShown = LATEST_PAGE;
@@ -379,7 +384,7 @@ function renderSide() {
 
 function renderLatest() {
   const narrowed = state.posts.length !== state.latest.length;
-  $("latest-title").textContent = narrowed ? `符合條件的食記（${num(state.posts.length)} 篇）` : "最新台北食記";
+  $("latest-title").textContent = narrowed ? `符合條件的食記（${num(state.posts.length)} 篇）` : "最新食記";
   $("latest").innerHTML = state.posts.slice(0, state.latestShown).map((p) => {
     const shop = state.byId.get(p.restaurant_id);
     return `<li>${postLink(p)}<p class="note">${postNote(p, p.district)}</p>${shop
@@ -397,7 +402,7 @@ function hoursText(raw) {
     .replace(/(週.)-(週.)/g, "$1至$2").replace(/,\s*/g, "、");
 }
 const mapsUrl = (r) => `https://www.google.com/maps/search/?api=1&query=${
-  encodeURIComponent([r.name, r.branch, r.address || `台北市${r.district || ""}`].filter(Boolean).join(" "))}`;
+  encodeURIComponent([r.name, r.branch, r.address || `${cityText(r.district)}${r.district || ""}`].filter(Boolean).join(" "))}`;
 
 async function fetchGoogle(r) {
   /* BYOK：用使用者自己的 key 即時抓取，不保存回傳內容。 */
@@ -441,7 +446,8 @@ function detailHtml(r) {
   const siteLabel = site.replace(/^https?:\/\/(www\.)?/i, "").replace(/\/$/, "").slice(0, 60);
   const facts = [
     info.status && ["目前狀況", `<b>${esc(info.status)}</b>${checkedNote(r, "status")}`],
-    ["地址", esc(r.address || (r.district ? `台北市${r.district}（詳細地址未登錄）` : "未登錄"))],
+    ["地址", esc(r.address || (r.district ? `${cityText(r.district)}${r.district}（詳細地址未登錄）` : "未登錄"))
+      + (typeof r.lat === "number" ? "" : '<br><span class="note">還沒有可靠的座標，所以不在地圖上。</span>')],
     ["每人費用", r.price ? `${esc(priceText(r.price).replace(/^每人 ?/, ""))}<br><span class="note">${r.price.note
       ? `${esc(r.price.note)}${r.price.amount >= 500 ? "，未含服務費" : ""}` : PRICE_BASIS[r.price.basis]}</span>${r.price.note ? checkedNote(r, "price") : ""}` : "價位未取得"],
     awardOf(r) && ["米其林", `${awardBadge(r)}<br><span class="note">依《臺灣米其林指南 ${esc(r.michelin.year)}》名單${
@@ -498,7 +504,7 @@ function openDetail(id) {
   });
   if (!$("detail").open) $("detail").showModal();
   $("detail").scrollTop = 0;
-  document.title = `${title(r)}｜台北餐廳地圖`;
+  document.title = `${title(r)}｜${SITE_NAME}`;
   history.replaceState(null, "", `#${encodeURIComponent(r.id)}`);
   fetchGoogle(r);
 }
@@ -511,14 +517,21 @@ function fillFilters() {
     return [...tally].sort((a, b) => b[1] - a[1]);
   };
   const options = (rows) => rows.map(([v, n]) => `<option value="${esc(v)}">${esc(v)} ${num(n)}</option>`).join("");
-  $("district").insertAdjacentHTML("beforeend", options(count("district")));
+  const districts = count("district");
+  const cities = Object.keys(state.meta.cities || {});
+  // 依市分組：每組第一項是整個市，其餘是該市的區（依店數）
+  $("district").insertAdjacentHTML("beforeend", cities.length ? cities.map((city) => {
+    const own = districts.filter(([d]) => state.cityOf.get(d) === city);
+    const total = state.shops.filter((r) => r._city === city).length;
+    return `<optgroup label="${esc(city)}">${options([[city, total], ...own])}</optgroup>`;
+  }).join("") : options(districts));
   $("cuisine").insertAdjacentHTML("beforeend", options(count("cuisine")));
   const total = (want) => state.shops.filter((r) => awardOk(r, want)).length;
   $("michelin").hidden = !total("any");  // 範例資料沒有米其林名單
   [...$("michelin").options].forEach((o) => { if (o.value) o.textContent += ` ${num(total(o.value))}`; });
   if (state.meta.michelin) {
     $("michelin-source").hidden = false;
-    $("michelin-source").textContent = `米其林標註依《臺灣米其林指南 ${state.meta.michelin.year}》台北名單，由公開報導整理，本站與米其林沒有合作關係。`;
+    $("michelin-source").textContent = `米其林標註依《臺灣米其林指南 ${state.meta.michelin.year}》台北、新北名單，由公開報導整理，本站與米其林沒有合作關係。`;
   }
 }
 function keyStatus() {
@@ -543,7 +556,9 @@ async function init() {
     $("status").textContent = `資料載入失敗（${err.message}），請重新整理。自架時請先執行 python -m pipeline.build --live。`;
     return;
   }
-  state.latest.forEach((p) => { p._text = fold([p.title, p.address, p.source, p.author].join(" ")); });
+  Object.entries(state.meta.cities || {}).forEach(([city, districts]) => districts.forEach((d) => state.cityOf.set(d, city)));
+  state.shops.forEach((r) => { r._city = cityText(r.district); });
+  state.latest.forEach((p) => { p._text = fold([p.title, p.city, p.address, p.source, p.author].join(" ")); });
   const collator = new Intl.Collator("zh-Hant-TW");
   [...state.shops].sort((a, b) => collator.compare(a.name, b.name)).forEach((r, i) => { r._order = i; });
   state.shops.forEach((r) => { prepare(r); state.byId.set(r.id, r); });

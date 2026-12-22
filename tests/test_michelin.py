@@ -3,7 +3,7 @@ import collections
 import re
 import unittest
 
-from pipeline import geo, michelin, prices, tidy
+from pipeline import cities, geo, michelin, prices, tidy
 
 DAY = "(?:Mo|Tu|We|Th|Fr|Sa|Su|PH)"
 TIMES = r"\d\d:\d\d-\d\d:\d\d(?:,\d\d:\d\d-\d\d:\d\d)*"
@@ -26,8 +26,10 @@ class TestData(unittest.TestCase):
         self.shops = self.data["restaurants"]
 
     def test_counts_match_the_published_list(self):
-        counts = collections.Counter(s["award"] for s in self.shops)
-        self.assertEqual(counts, {"star3": 2, "star2": 9, "star1": 36, "bib": 37, "selected": 71})
+        def count(city):
+            return collections.Counter(s["award"] for s in self.shops if cities.city_of(s["district"]) == city)
+        self.assertEqual(count("taipei"), {"star3": 2, "star2": 9, "star1": 36, "bib": 37, "selected": 71})
+        self.assertEqual(count("new_taipei"), {"bib": 18, "selected": 26})
 
     def test_entries_are_complete_and_unique(self):
         names = [s["name"] for s in self.shops]
@@ -36,14 +38,21 @@ class TestData(unittest.TestCase):
         self.assertEqual(len(refs), len(set(refs)))
         for s in self.shops:
             self.assertIn(s["award"], michelin.AWARDS)
-            self.assertTrue(s["address"].startswith("台北市" + s["district"]), s["name"])
-            self.assertTrue(s["cuisine"], s["name"])
+            city = cities.city_name(cities.city_of(s["district"]))
+            self.assertTrue(s["address"].startswith(city + s["district"]), s["name"])
+            # 歐陸菜、創新菜之類不在菜系篩選裡的可以留空，但只限新北的入選
+            self.assertTrue(s["cuisine"] or city == "新北市" and s["award"] == "selected", s["name"])
             self.assertFalse({s.get("osm")} & set(s.get("replaces", ())), s["name"])
 
     def test_positions_are_in_the_stated_district(self):
         locator = geo.DistrictLocator.load()
-        wrong = [s["name"] for s in self.shops if locator.locate(s["lat"], s["lng"]) != s["district"]]
+        wrong = [s["name"] for s in self.shops
+                 if s["lat"] is not None and locator.locate(s["lat"], s["lng"]) != s["district"]]
         self.assertEqual(wrong, [])
+        # 還沒有可靠座標的店要少，而且兩個座標要一起缺
+        missing = [s["name"] for s in self.shops if s["lat"] is None or s["lng"] is None]
+        self.assertEqual(missing, [s["name"] for s in self.shops if s["lat"] is None and s["lng"] is None])
+        self.assertLessEqual(len(missing), 2)
 
     def test_checked_info_is_well_formed_and_sourced(self):
         for s in self.shops:
@@ -103,6 +112,13 @@ class TestApply(unittest.TestCase):
         self.assertEqual(prices.for_restaurant(shops[0]),
                          {"tier": "high", "basis": "curated", "amount": 3200, "note": "晚餐套餐最低價"})
         self.assertIn("info", tidy.compact(shops[0]))
+
+    def test_shop_without_position_is_still_listed(self):
+        shops = []
+        michelin.apply(shops, guide({"name": "春餘園子", "award": "selected", "district": "淡水區",
+                                     "address": "新北市淡水區泉州厝36號", "lat": None, "lng": None}))
+        self.assertEqual((shops[0]["district"], shops[0]["lat"]), ("淡水區", None))
+        self.assertNotIn("lat", tidy.compact(shops[0]))
 
     def test_drops_the_old_location_after_a_move(self):
         shops = [shop("logy", lat=25.035, osm_ref="node/9")]

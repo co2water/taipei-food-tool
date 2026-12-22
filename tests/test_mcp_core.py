@@ -160,5 +160,51 @@ class TestStore(unittest.TestCase):
             core.Store("https://x.example/d.json", Path(tmp) / "c.json", opener=opener).index()
 
 
+class TestCities(unittest.TestCase):
+    """0.6 起涵蓋新北市：district 可給整個市，回傳帶 city。"""
+
+    def setUp(self):
+        payload = {
+            "meta": {"cities": {"台北市": ["大安區"], "新北市": ["板橋區", "淡水區"]}},
+            "restaurants": [
+                {"id": "node-1", "name": "阿明牛肉麵", "district": "大安區", "lat": 25.03, "lng": 121.54},
+                {"id": "node-2", "name": "板橋小吃", "district": "板橋區", "lat": 25.01, "lng": 121.46},
+                {"id": "node-3", "name": "淡水阿給", "district": "淡水區", "lat": 25.17, "lng": 121.44}],
+            "latest_posts": [
+                {"title": "[食記] 新北 某店", "url": "https://www.ptt.cc/y", "date": "2026-12-10",
+                 "source": "ptt", "city": "新北市"}]}
+        tmp = tempfile.NamedTemporaryFile("w", suffix=".json", delete=False, encoding="utf-8")
+        json.dump(payload, tmp)
+        tmp.close()
+        self.store = core.Store(source=tmp.name)
+        self.store.index()
+        Path(tmp.name).unlink()
+
+    def ids(self, **kw):
+        return sorted(r["id"] for r in core.search_restaurants(self.store, **kw)["restaurants"])
+
+    def test_whole_city(self):
+        self.assertEqual(self.ids(district="新北市"), ["node-2", "node-3"])
+        self.assertEqual(self.ids(district="新北"), ["node-2", "node-3"])
+        self.assertEqual(self.ids(district="台北"), ["node-1"])
+        self.assertEqual(self.ids(district="板橋"), ["node-2"])
+        self.assertEqual(self.ids(query="新北市 阿給"), ["node-3"])
+
+    def test_city_in_results_and_posts(self):
+        shop = core.search_restaurants(self.store, district="淡水區")["restaurants"][0]
+        self.assertEqual(shop["city"], "新北市")
+        posts = core.search_food_posts(self.store, district="新北市", today=date(2026, 12, 20))["posts"]
+        self.assertEqual([p["city"] for p in posts], ["新北市"])
+
+    def test_new_taipei_coordinates_accepted(self):
+        found = core.search_restaurants(self.store, latitude=25.17, longitude=121.44, radius_m=500)
+        self.assertEqual([r["id"] for r in found["restaurants"]], ["node-3"])
+        with self.assertRaises(core.FoodError):
+            core.search_restaurants(self.store, latitude=24.0, longitude=120.6)  # 台中
+        with self.assertRaises(core.FoodError) as err:
+            core.search_restaurants(self.store, district="基隆")
+        self.assertIn("新北市", str(err.exception))
+
+
 if __name__ == "__main__":
     unittest.main()

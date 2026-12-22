@@ -31,7 +31,12 @@ class TestDistricts(unittest.TestCase):
         self.assertEqual(locator.locate(25.0339, 121.5645), "信義區")   # 台北 101
         self.assertEqual(locator.locate(25.0478, 121.5170), "中正區")   # 台北車站
         self.assertEqual(locator.locate(25.1023, 121.5485), "士林區")   # 故宮
-        self.assertIsNone(locator.locate(25.0143, 121.4638))            # 板橋車站
+        self.assertEqual(locator.locate(25.0143, 121.4638), "板橋區")   # 板橋車站
+        self.assertEqual(locator.locate(25.1677, 121.4456), "淡水區")   # 淡水老街
+        self.assertEqual(locator.locate(24.9677, 121.5420), "新店區")   # 新店捷運站
+        self.assertEqual(locator.locate(25.0093, 121.5181), "永和區")   # 頂溪站
+        self.assertIsNone(locator.locate(25.1283, 121.7419))            # 基隆廟口
+        self.assertIsNone(locator.locate(24.9937, 121.3010))            # 桃園
         self.assertIsNone(locator.locate(None, None))
 
 
@@ -82,11 +87,13 @@ class TestOsmCache(unittest.TestCase):
     def test_reuse_then_fall_back_to_stale(self):
         calls = []
 
-        def good():
-            calls.append("ok")
-            return [{"name": "x"}] * live.OSM_MIN_POIS
+        minimum = live.OSM_MIN_POIS["taipei"]
 
-        def bad():
+        def good(city):
+            calls.append(city)
+            return [{"name": "x"}] * minimum
+
+        def bad(_city):
             raise urllib.error.URLError("502")
 
         with tempfile.TemporaryDirectory() as tmp:
@@ -94,11 +101,52 @@ class TestOsmCache(unittest.TestCase):
                 live.collect_osm(tmp, today=TODAY, fetch=bad)
             live.collect_osm(tmp, today=TODAY, fetch=good)
             live.collect_osm(tmp, today=date(2026, 12, 20), fetch=good)
-            self.assertEqual(len(calls), 1)  # 7 天內不重抓
+            self.assertEqual(calls, ["臺北市"])  # 7 天內不重抓
             pois, day = live.collect_osm(tmp, today=date(2027, 1, 5), fetch=bad)
-            self.assertEqual((len(pois), day), (live.OSM_MIN_POIS, "2026-12-15"))
-            _, day = live.collect_osm(tmp, today=date(2027, 1, 5), fetch=lambda: [{"name": "x"}])
+            self.assertEqual((len(pois), day), (minimum, "2026-12-15"))
+            _, day = live.collect_osm(tmp, today=date(2027, 1, 5), fetch=lambda _c: [{"name": "x"}])
             self.assertEqual(day, "2026-12-15")  # 筆數異常少也不採用
+
+    def test_city_never_fetched_is_skipped(self):
+        def fetch(city):
+            if city == "新北市":
+                raise urllib.error.URLError("502")
+            return [{"name": city}] * live.OSM_MIN_POIS["taipei"]
+
+        with tempfile.TemporaryDirectory() as tmp:
+            pois, _ = live.collect_osm_all(tmp, today=TODAY, fetch=fetch)
+            self.assertEqual({p["name"] for p in pois}, {"臺北市"})
+
+        def down(_city):
+            raise urllib.error.URLError("502")
+
+        with tempfile.TemporaryDirectory() as tmp, self.assertRaises(OSError):
+            live.collect_osm_all(tmp, today=TODAY, fetch=down)  # 兩市都沒有資料才算失敗
+
+    def test_both_cities_cached_apart(self):
+        def fetch(city):
+            return [{"name": city}] * live.OSM_MIN_POIS["taipei"]
+
+        with tempfile.TemporaryDirectory() as tmp:
+            pois, day = live.collect_osm_all(tmp, today=TODAY, fetch=fetch)
+            self.assertEqual({p["name"] for p in pois}, {"臺北市", "新北市"})
+            self.assertEqual(day, TODAY.isoformat())
+
+
+class TestPttQueries(unittest.TestCase):
+    def test_queries_merged_without_duplicates(self):
+        def fetch(query, page):
+            if page > 1:
+                raise urllib.error.HTTPError("u", 404, "end", {}, None)
+            same = {"url": "https://www.ptt.cc/bbs/Food/M.1.html", "title": "[食記] 新北板橋 甲",
+                    "date": TODAY.isoformat(), "is_review": True}
+            own = {**same, "url": f"https://www.ptt.cc/bbs/Food/{query}.html"}
+            return [same, own]
+
+        with tempfile.TemporaryDirectory() as tmp:
+            posts, day = live.collect_ptt_all(tmp, today=TODAY, fetch=fetch, queries=("台北", "新北"))
+            self.assertEqual(len(posts), 3)
+            self.assertEqual(day, TODAY.isoformat())
 
 
 class TestMatchingAtScale(unittest.TestCase):

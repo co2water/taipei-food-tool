@@ -1,4 +1,5 @@
-"""行政區判定：用 OSM 行政區界線（data/taipei-districts.json，ODbL）做點在多邊形內判斷。
+"""行政區判定：用 OSM 行政區界線（data/taipei-districts.json、data/new-taipei-districts.json，
+ODbL）做點在多邊形內判斷。
 
 OSM 店家多半沒有 addr:district，只靠地址判定會讓行政區篩選失效。
 界線存成折線段即可，奇偶射線法不需要先組成封閉環。
@@ -8,7 +9,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-BOUNDARY_PATH = Path(__file__).resolve().parent.parent / "data" / "taipei-districts.json"
+DATA = Path(__file__).resolve().parent.parent / "data"
+BOUNDARY_PATHS = (DATA / "taipei-districts.json", DATA / "new-taipei-districts.json")
 
 
 class DistrictLocator:
@@ -22,12 +24,15 @@ class DistrictLocator:
             self._districts.append((name, box, segments))
 
     @classmethod
-    def load(cls, path=BOUNDARY_PATH):
-        with open(path, encoding="utf-8") as fh:
-            return cls(json.load(fh)["districts"])
+    def load(cls, paths=BOUNDARY_PATHS):
+        districts = {}
+        for path in paths:
+            with open(path, encoding="utf-8") as fh:
+                districts.update(json.load(fh)["districts"])
+        return cls(districts)
 
     def locate(self, lat, lng):
-        """回傳行政區名；座標缺漏或不在台北市內回 None。"""
+        """回傳行政區名；座標缺漏或不在台北市、新北市內回 None。"""
         if lat is None or lng is None:
             return None
         for name, (south, west, north, east), segments in self._districts:

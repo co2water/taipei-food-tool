@@ -1,4 +1,4 @@
-# 台北餐廳地圖
+# 大台北餐廳地圖
 
 **網站：<https://co2water.github.io/taipei-food-tool/>**
 
@@ -6,7 +6,7 @@
 ![License: MIT](https://img.shields.io/badge/license-MIT-green)
 ![Dependencies: none](https://img.shields.io/badge/dependencies-none-lightgrey)
 
-台北市 12 區約 1.4 萬家餐廳、咖啡店與小吃的地圖和列表，附上 PTT 美食版和 6 個美食部落格近一年的食記連結。
+台北市 12 區與新北市 29 區約 2.1 萬家餐廳、咖啡店與小吃的地圖和列表，附上 PTT 美食版和 6 個美食部落格近一年的食記連結。
 也可以用 [MCP](#mcp) 讓你自己的 AI agent 直接查。
 每天由 GitHub Actions 更新並部署到 GitHub Pages，沒有伺服器、沒有會員系統，月成本 US$0。
 程式碼開源，任何人都可以 fork 一份自己的。
@@ -86,7 +86,8 @@ pipeline/            Python 資料管線（標準函式庫，零依賴）
   geo.py             由座標判定行政區
   addresses.py       地址與電話的抽取、門牌比對
   prices.py          每人費用的判讀與推估
-  michelin.py        把米其林台北名單標到店家上，補上 OSM 沒收錄的店
+  cities.py          涵蓋的城市與行政區（台北市 12 區、新北市 29 區）
+  michelin.py        把米其林台北、新北名單標到店家上，補上 OSM 沒收錄的店
   locate.py          用現有店名比對標題，以電話、門牌、行政區佐證
   tidy.py            菜系整理、穩定 id、輸出精簡檔
   extract.py         店名抽取（PTT/RSS 標題與內文規則、停用詞防護、信心分數）
@@ -98,8 +99,8 @@ pipeline/            Python 資料管線（標準函式庫，零依賴）
   build.py           CLI：seed + 收集結果 -> site/data/restaurants.json
 taipei_food_mcp/     MCP 伺服器（獨立套件，唯一需要安裝依賴的部分）
 site/                靜態前端（vanilla HTML/CSS/JS，無建置步驟）
-data/                curated.json 為自己策展的店；michelin.json 為米其林台北名單；seed.json 與 sample-* 為虛構範例；
-                     taipei-districts.json 為行政區界線；review-queue.json（不進 repo）為人工審核佇列
+data/                curated.json 為自己策展的店；michelin.json 為米其林台北、新北名單；seed.json 與 sample-* 為虛構範例；
+                     taipei-districts.json、new-taipei-districts.json 為行政區界線；review-queue.json（不進 repo）為人工審核佇列
 tests/               unittest（fixture 離線測試）
 .github/workflows/   CI 測試 + 每日建置並部署 GitHub Pages
 ```
@@ -220,21 +221,28 @@ python3 -m pipeline.build --fetch-osm --fetch-ptt --rss-url <RSS> --summarize ol
 
 ## 米其林標註
 
-依《臺灣米其林指南 2026》台北名單標註 155 家：三星 2、二星 9、一星 36、必比登推介 37、入選 71。
-「入選」就是以前的「米其林餐盤」，指南已改名。官方公布的台北總數是 156 家，公開名單中只找得到 155 個店名。
+依《臺灣米其林指南 2026》標註 199 家：
+- 台北 155 家：三星 2、二星 9、一星 36、必比登推介 37、入選 71。官方公布的台北總數是 156 家，公開名單中只找得到 155 個店名。
+- 新北 44 家：必比登推介 18、入選 26，沒有星級餐廳。
+
+「入選」就是以前的「米其林餐盤」，指南已改名。
 
 - 名單在 `data/michelin.json`，每年夏天公布後人工更新；指南每月也會公布少量新入選，不會自動加入。
-- OSM 已收錄的店用 `osm` 欄位指定，其餘由名單新增。座標取自臺北市門牌位置數值資料（政府資料開放授權）。
+- OSM 已收錄的店用 `osm` 欄位指定，其餘由名單新增。台北市的座標取自臺北市門牌位置數值資料（政府資料開放授權）；
+  新北市取自 OSM 的店家點與門牌點，萬里三姐妹農家樂、淡水春餘園子的鄉間門牌 OSM 沒有，暫時只列在清單、不上地圖。
 - 同名店家搬遷後留在 OSM 的舊點，用 `replaces` 移除。
 - `info` 是人工查證的電話、官網、營業時間、每人費用與訂位連結，逐項附來源（`sources`）與查證日期（`checked`），
   查不到就不填；暫停營業或即將歇業的店用 `status` 標出。資料會過時，更新時請一併改 `checked`。
 
 ## 真實資料怎麼來（`--live`）
 
-- **店家**：Overpass 查詢台北市行政區域內的餐廳、咖啡店、速食、酒吧。滿 7 天才重抓；
+- **店家**：Overpass 分別查詢台北市、新北市行政區域內的餐廳、咖啡店、速食、酒吧。每市滿 7 天才重抓；
   Overpass 常滿載，會以指數退避重試，仍失敗就沿用上一版。
-- **食記**：PTT Food 版搜尋「台北」。第一次回溯近一年（約 12 頁、每頁間隔 2 秒），
-  之後每天只抓到整頁都看過為止。日期由文章網址的時間戳取得。
+- **食記**：PTT Food 版搜尋「台北」「新北」，以及板橋、三重、中和、永和、新莊、新店、土城、蘆洲、汐止、淡水、林口、樹林
+  （有些標題只寫區名）。第一次回溯近一年（每頁間隔 2 秒），之後每天只抓到整頁都看過為止。日期由文章網址的時間戳取得。
+- **判斷是哪個市**：先看文章裡的門牌（「新北市板橋區…號」），再看標題開頭的地名（「新北板橋」「三重」「台北大安」）。
+  「新店」「金山」「萬里」「石門」「泰山」「雙溪」單獨出現時常是別的意思（新開的店、金山南路…），要寫成「新北新店」或「新店區」才算；
+  「新北投」是台北市北投區。
 - **快取**放在 `data/.cache/`，不進 repo；GitHub Actions 用 actions/cache 保存。
 - **自己策展的店**寫在 `data/curated.json`，欄位會優先於 OSM；`community_score`（0–1）計入評分。
 - **部落格**：來源在 `data/blogs.json`，目前 6 個。第一次回溯一年（共二十多個請求），之後只抓新文章。
@@ -250,7 +258,7 @@ python3 -m pipeline.build --fetch-osm --fetch-ptt --rss-url <RSS> --summarize ol
   （`[食記] 地區/店名`、`【台北美食】店名｜…`、`店名-地區`）> 菜系尾綴。
   地區名、單獨菜系詞（火鍋/拉麵…）、行銷詞（必吃/推薦…）不算店名。
   PTT 實測格式另有地點前綴與空格分詞：「台北大安 店名 總店 描述…」、
-  「台北大安—店名｜…」、「台北 中山 店名 …」皆可抽出店名／分店／行政區；
+  「台北大安—店名｜…」、「台北 中山 店名 …」、「新北市林口區。店名」皆可抽出店名／分店／行政區；
   商場與車站段（新光三越、捷運站）不當店名。
 - 每個候選帶 `rule` 與信心分數；文章已帶 `restaurant_name` 時走既有路徑不覆蓋。
 - OSM 合併：不同名但同位置（≤30m）只記錄疑似重複供人工確認，不自動合併；

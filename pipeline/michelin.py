@@ -1,4 +1,4 @@
-"""把《臺灣米其林指南》台北名單（data/michelin.json）標到店家上。
+"""把《臺灣米其林指南》台北、新北名單（data/michelin.json）標到店家上。
 
 名單是人工整理的事實（店名、獎項、地址），一年改一次。已用 osm 欄位指定 OSM 店家的直接標記；
 OSM 沒收錄的就新增一家，等 OSM 補上同名店家後會自動併過去。
@@ -10,7 +10,7 @@ import json
 from pathlib import Path
 
 from . import matching
-from .extract import TAIPEI_DISTRICTS
+from .cities import ALL_DISTRICTS
 
 PATH = Path(__file__).resolve().parent.parent / "data" / "michelin.json"
 AWARDS = ("star3", "star2", "star1", "bib", "selected")
@@ -81,7 +81,7 @@ def _tag(shop, entry, year):
         shop["cuisine_guessed"] = False
     if not shop.get("address"):
         shop["address"] = entry["address"]
-    if shop.get("district") not in TAIPEI_DISTRICTS:
+    if shop.get("district") not in ALL_DISTRICTS:
         shop["district"] = entry["district"]
     _add_info(shop, entry.get("info") or {})
 

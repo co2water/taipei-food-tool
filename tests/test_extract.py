@@ -157,10 +157,46 @@ class TestRealPttTitles(unittest.TestCase):
         self.assertEqual(cand["branch"], "大巨蛋店")
 
 
-class TestTaipeiScope(unittest.TestCase):
+class TestScope(unittest.TestCase):
     def test_taipei(self):
-        self.assertEqual(extract.classify_taipei_scope("[食記] 台北大安 某店"), "taipei")
-        self.assertEqual(extract.classify_taipei_scope("[食記] 台北燒肉。某店"), "taipei")
+        self.assertEqual(extract.classify_scope("[食記] 台北大安 某店"), "taipei")
+        self.assertEqual(extract.classify_scope("[食記] 台北燒肉。某店"), "taipei")
+        self.assertEqual(extract.classify_scope("[食記] 新北投 某拉麵"), "taipei")  # 北投區的新北投
+
+    def test_new_taipei(self):
+        for title in (
+            "[食記] 新北新莊 觀醬手 1980元無菜單料理",
+            "[食記] 新北市林口區。布吉園義麵屋",
+            "[食記] 新北 富國原汁牛肉麵",
+            "[食記] 三重 金島甜不辣 - 喚醒青春的酸甜滋味",
+            "[食記] 醉餓漢堡 新北中和 鹹甜海鹽焦糖蘋果漢堡",
+            "[食記] 新店區 某店",
+        ):
+            self.assertEqual(extract.classify_scope(title), "new_taipei", title)
+
+    def test_ambiguous_short_names_need_more(self):
+        # 「新店」單獨出現可能是「新開的店」，不判定
+        self.assertEqual(extract.classify_scope("[食記] 新店 某店"), "unknown")
+        self.assertEqual(extract.classify_scope("[食記] 台北新店開幕 某店"), "taipei")
+
+    def test_cross_city_needs_clear_district(self):
+        # 「台北 永和豆漿」是店名，不是永和區；「台北 永和 某店」才是
+        self.assertEqual(extract.classify_scope("[食記] 台北 永和豆漿大王 復興南路早餐"), "taipei")
+        self.assertEqual(extract.classify_scope("[食記] 台北 永和 豆漿大王"), "new_taipei")
+        self.assertEqual(extract.classify_scope("【台北橋美食】文化北路阿嬤麵線"), "unknown")
+
+    def test_generic_taipei_label_with_new_taipei_place(self):
+        title = "【J.S.FOODIES】林口三井必吃下午茶舒芙蕾鬆餅.台北美食推薦"
+        self.assertEqual(extract.classify_scope(title), "unknown")
+        self.assertEqual(extract.classify_scope("【東門美食】某小館 台北美食"), "taipei")
+
+    def test_xinbei_inside_other_words(self):
+        self.assertEqual(extract.classify_scope("某某咖啡 全新北歐風空間"), "unknown")
+        self.assertEqual(extract.classify_scope("老店重新北上開幕 某某拉麵"), "unknown")
+
+    def test_district_from_prefix(self):
+        cand = top("[食記] 新北板橋 銀杏鍋物", source="ptt")
+        self.assertEqual((cand["name"], cand["district"]), ("銀杏鍋物", "板橋區"))
 
     def test_outside(self):
         for title in (
@@ -170,10 +206,10 @@ class TestTaipeiScope(unittest.TestCase):
             "[食記] 高雄.鼓山 - 丹丹漢堡",
             "[食記] 國泰航空CX443 TPE台北-HKG香港 A321neo",
         ):
-            self.assertEqual(extract.classify_taipei_scope(title), "outside", title)
+            self.assertEqual(extract.classify_scope(title), "outside", title)
 
     def test_unknown_not_guessed(self):
-        self.assertEqual(extract.classify_taipei_scope("[食記] 島語大巨蛋店"), "unknown")
+        self.assertEqual(extract.classify_scope("[食記] 島語大巨蛋店"), "unknown")
 
 
 if __name__ == "__main__":

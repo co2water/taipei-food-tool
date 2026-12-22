@@ -20,13 +20,13 @@ from email.utils import parsedate_to_datetime
 from html import unescape
 
 from .. import addresses, prices
-from ..extract import classify_taipei_scope
+from ..extract import classify_scope
 
 USER_AGENT = "taipei-food-tool/0.1 (+https://github.com/co2water/taipei-food-tool)"
 DELAY_SECONDS = 2.0
 PAGE_SIZE = 100
 MAX_PAGES = 15
-FACTS_VERSION = 2  # derive() 抽取的欄位有增減時加一，快取會重新回溯一年
+FACTS_VERSION = 3  # derive() 抽取的欄位有增減時加一，快取會重新回溯一年
 TAIPEI_TZ = timezone(timedelta(hours=8))
 CONTENT_TAG = "{http://purl.org/rss/1.0/modules/content/}encoded"
 
@@ -83,19 +83,19 @@ def derive(title, url, day, body, blog, categories=()):
     """由標題與內文推出要保存的欄位；內文用完即丟。"""
     title = re.sub(r"\s+", " ", unescape(re.sub(r"<[^>]+>", "", title or ""))).strip()
     text = _plain(body)
-    found = addresses.find_taipei(text)
+    found = addresses.find_addresses(text)
     unique = {a["key"]: a for a in found}
     roundup = bool(ROUNDUP_RE.search(title)) or len(unique) >= 4
     main = None if roundup else addresses.main_address(text, found)
     if main:
-        scope = "taipei"
+        scope = main["city"]
     elif addresses.labelled_outside(text):
         scope = "outside"
     else:
-        scope = classify_taipei_scope(title, "")
+        scope = classify_scope(title, "")
     post = {
         "title": title, "url": url, "date": day, "source": blog["name"], "author": blog["name"],
-        "taipei_scope": scope,
+        "scope": scope,
         "sponsored": bool(SPONSORED_RE.search(f"{title}\n{text}"))
         or bool(set(categories) & set(blog.get("sponsored_categories", ()))),
     }
@@ -132,13 +132,21 @@ def parse_rss(xml_text, blog):
     return posts
 
 
-def page_url(blog, since, page):
+def _feeds(blog):
+    feed = blog.get("feed")
+    return list(feed) if isinstance(feed, list) else [feed]
+
+
+def page_url(blog, since, page, feed=None):
     if blog["type"] == "rss":
-        return blog["feed"] if page == 1 else f"{blog['feed']}?paged={page}"
+        feed = feed or _feeds(blog)[0]
+        return feed if page == 1 else f"{feed}?paged={page}"
     query = (f"per_page={PAGE_SIZE}&page={page}&after={since}T00:00:00"
              "&_fields=id,date,link,title,content,categories")
     if blog.get("category"):
-        query += f"&categories[terms]={blog['category']}&categories[include_children]=true"
+        category = blog["category"]
+        terms = ",".join(map(str, category)) if isinstance(category, list) else category
+        query += f"&categories[terms]={terms}&categories[include_children]=true"
     return f"https://{blog['host']}/wp-json/wp/v2/posts?{query}"
 
 
@@ -150,19 +158,21 @@ def fetch_posts(blog, since, get=_get, sleep=time.sleep):
         if err.code not in (404, 410):  # 沒有 robots.txt 視為允許，其他錯誤不硬抓
             raise
         robots = ""
-    if not robots_allows(robots, page_url(blog, since, 1)):
+    feeds = _feeds(blog) if blog["type"] == "rss" else [None]
+    if not all(robots_allows(robots, page_url(blog, since, 1, feed)) for feed in feeds):
         raise RobotsDisallowed(blog["host"])
-    posts = []
-    for page in range(1, MAX_PAGES + 1):
-        sleep(DELAY_SECONDS)
-        payload = get(page_url(blog, since, page))
-        if blog["type"] == "rss":
-            found = parse_rss(payload, blog)
-            full = bool(found) and min(p["date"] for p in found) >= since
-        else:
-            found = parse_wordpress(payload, blog)
-            full = len(found) == PAGE_SIZE
-        posts.extend(p for p in found if p["date"] >= since)
-        if not full:
-            break
-    return posts
+    posts = {}
+    for feed in feeds:  # RSS 可有多個標籤（台北美食、新北美食），同一篇只留一次
+        for page in range(1, MAX_PAGES + 1):
+            sleep(DELAY_SECONDS)
+            payload = get(page_url(blog, since, page, feed))
+            if blog["type"] == "rss":
+                found = parse_rss(payload, blog)
+                full = bool(found) and min(p["date"] for p in found) >= since
+            else:
+                found = parse_wordpress(payload, blog)
+                full = len(found) == PAGE_SIZE
+            posts.update((p["url"], p) for p in found if p["date"] >= since)
+            if not full:
+                break
+    return list(posts.values())

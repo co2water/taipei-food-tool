@@ -59,12 +59,16 @@ class TestDerive(unittest.TestCase):
 
     def test_facts_without_body(self):
         p = self.derive("【東門美食】某某小館 好吃", "<p>秘密內文</p><p>地址：台北市大安區金華街1號</p><p>電話：02-2345-6789</p>")
-        self.assertEqual((p["taipei_scope"], p["district"], p["phone"]), ("taipei", "大安區", "23456789"))
+        self.assertEqual((p["scope"], p["district"], p["phone"]), ("taipei", "大安區", "23456789"))
         self.assertEqual(p["address"], "台北市大安區金華街1號")
         self.assertNotIn("秘密內文", json.dumps(p, ensure_ascii=False))
 
     def test_outside_and_roundup(self):
-        self.assertEqual(self.derive("板橋好店", "地址：新北市板橋區文化路一段1號")["taipei_scope"], "outside")
+        p = self.derive("板橋好店", "地址：新北市板橋區文化路一段1號")
+        self.assertEqual((p["scope"], p["district"]), ("new_taipei", "板橋區"))
+        self.assertEqual(self.derive("中壢好店", "地址：桃園市中壢區中正路1號")["scope"], "outside")
+        # 市名和區對不上的寫法不當成門牌
+        self.assertNotIn("address", self.derive("某店", "地址：台北市板橋區文化路一段1號"))
         p = self.derive("【台北美食】大安區懶人包", "地址：台北市大安區金華街1號")
         self.assertTrue(p["roundup"])
         self.assertNotIn("address", p)
@@ -87,6 +91,23 @@ class TestFetch(unittest.TestCase):
             blogs.fetch_posts(BLOG, "2026-01-01", get=get, sleep=lambda _s: None)
         self.assertEqual(len(calls), 1)
 
+    def test_old_cache_scope_is_migrated(self):
+        old = {"blog.example": {"fetched_at": "2026-12-15", "facts": 2, "posts": [
+            {"title": "[新北板橋]某店", "url": "https://blog.example/1", "date": "2026-12-01", "taipei_scope": "outside"},
+            {"title": "[桃園]某店", "url": "https://blog.example/2", "date": "2026-12-01", "taipei_scope": "outside"},
+            {"title": "【東門】某店", "url": "https://blog.example/3", "date": "2026-12-01", "taipei_scope": "taipei"}]}}
+
+        def down(_blog, _since):
+            raise urllib.error.URLError("down")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "blogs.json").write_text(json.dumps(old, ensure_ascii=False), encoding="utf-8")
+            path = Path(tmp) / "c.json"
+            path.write_text(json.dumps({"blogs": [dict(BLOG)]}), encoding="utf-8")
+            posts, _ = live.collect_blogs(tmp, TODAY, path, down)
+        self.assertEqual({p["url"][-1]: p["scope"] for p in posts}, {"1": "new_taipei", "2": "outside", "3": "taipei"})
+        self.assertFalse(any("taipei_scope" in p for p in posts))
+
     def test_one_failing_blog_keeps_its_old_posts(self):
         config = {"blogs": [dict(BLOG), {**BLOG, "name": "乙", "host": "b.example"}]}
         mode = {"fail": False}
@@ -95,7 +116,7 @@ class TestFetch(unittest.TestCase):
             if mode["fail"] and blog["host"] == "b.example":
                 raise urllib.error.URLError("down")
             return [{"title": "t", "url": f"https://{blog['host']}/{since}", "date": "2026-12-01",
-                     "source": blog["name"], "taipei_scope": "taipei"}]
+                     "source": blog["name"], "scope": "taipei"}]
 
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "c.json"

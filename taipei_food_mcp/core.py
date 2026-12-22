@@ -135,9 +135,14 @@ class Index:
             self.posts = sorted(({**p, "restaurant_id": r["id"]} for r in self.shops for p in _posts_of(r)),
                                 key=lambda p: p.get("date") or "", reverse=True)
         self.by_id = {r["id"]: r for r in self.shops}
+        # 0.6 起資料涵蓋台北市與新北市；舊資料沒有 meta.cities，視為只有台北市
+        cities = self.meta.get("cities") or {"台北市": sorted({r["district"] for r in self.shops if r.get("district")})}
+        self.city_of = {d: city for city, districts in cities.items() for d in districts}
+        self.cities = {city: sum(self.city_of.get(r.get("district")) == city for r in self.shops) for city in cities}
         self.shop_text = {r["id"]: fold(" ".join(map(str, (
             r.get("name"), r.get("branch") or "", r.get("district") or "", r.get("address") or "",
-            *r.get("cuisine", ()), *r.get("tags", ()), *(r.get("michelin") or {}).get("names", ()))))) for r in self.shops}
+            *r.get("cuisine", ()), *r.get("tags", ()), *(r.get("michelin") or {}).get("names", ()),
+            self.city_of.get(r.get("district"), ""))))) for r in self.shops}
         self.districts, self.cuisines = {}, {}
         for r in self.shops:
             if r.get("district"):
@@ -146,12 +151,22 @@ class Index:
                 self.cuisines[c] = self.cuisines.get(c, 0) + 1
 
     def district(self, value):
+        """行政區或整個市（「新北市」「新北」「台北」都可以）；回傳正規化的名稱。"""
         if not value:
             return None
-        wanted = fold(value).removeprefix("台北市").removesuffix("區") + "區"
+        folded = fold(value)
+        for city in self.cities:
+            if folded in (city, city.removesuffix("市")):
+                return city
+        wanted = re.sub(r"^(?:台北市|新北市)", "", folded).removesuffix("區") + "區"
         if wanted not in self.districts:
-            raise FoodError(f"沒有「{value}」這個行政區。可用：{'、'.join(sorted(self.districts))}")
+            raise FoodError(f"沒有「{value}」這個行政區。可用：{'、'.join(self.cities)}（整個市），"
+                            f"或{'、'.join(sorted(self.districts))}")
         return wanted
+
+    def in_place(self, place, district):
+        """place 是 district() 的結果：行政區要相同，市名則看區屬於哪個市。"""
+        return not place or place == district or place == self.city_of.get(district)
 
     def cuisine(self, value):
         if not value:
@@ -190,7 +205,7 @@ def _price(price):
     return out
 
 
-def _post(p):
+def _post(p, index=None):
     out = {"title": _clean(p.get("title")), "url": p.get("url"), "date": p.get("date"),
            "source": "PTT 美食版" if p.get("source") == "ptt" else _clean(p.get("source"), 40)}
     if p.get("source") == "ptt":
@@ -200,6 +215,9 @@ def _post(p):
         out["possibly_sponsored"] = True
     if p.get("roundup"):
         out["covers_many_shops"] = True
+    city = p.get("city") or (index.city_of.get(p.get("district")) if index else None)
+    if city:
+        out["city"] = city
     for key in ("district", "address"):
         if p.get(key):
             out[key] = _clean(p[key], 80)
@@ -210,12 +228,14 @@ def _post(p):
     return out
 
 
-def _shop(r, distance=None):
+def _shop(r, distance=None, index=None):
     posts = _posts_of(r)
     score = r.get("score") or {}
     out = {"id": r["id"], "name": _clean(r["name"], 80)}
     if r.get("branch"):
         out["branch"] = _clean(r["branch"], 40)
+    if index and index.city_of.get(r.get("district")):
+        out["city"] = index.city_of[r["district"]]
     out.update(district=r.get("district"), cuisine=r.get("cuisine", []))
     if r.get("address"):
         out["address"] = _clean(r["address"], 120)
@@ -252,8 +272,9 @@ def search_restaurants(store, query="", district=None, cuisine=None, latitude=No
     if (latitude is None) != (longitude is None):
         raise FoodError("latitude 和 longitude 要一起給。")
     near = latitude is not None
-    if near and not (24.9 <= latitude <= 25.3 and 121.4 <= longitude <= 121.7):
-        raise FoodError("座標不在台北市附近。本資料只涵蓋台北市，請確認 latitude 約 25.0、longitude 約 121.5。")
+    if near and not (24.6 <= latitude <= 25.35 and 121.25 <= longitude <= 122.05):
+        raise FoodError("座標不在台北市、新北市附近。本資料只涵蓋這兩市，請確認 latitude 約 24.7–25.3、"
+                        "longitude 約 121.3–122.0。")
     if near and not 50 <= radius_m <= 10_000:
         raise FoodError("radius_m 請給 50 到 10000 公尺。")
     if price is not None and price not in PRICE_TIERS:
@@ -262,7 +283,7 @@ def search_restaurants(store, query="", district=None, cuisine=None, latitude=No
         raise FoodError("michelin 只能是 any（全部）、star（星級）、bib（必比登推介）或 selected（入選，原餐盤）。")
     found, unpriced = [], 0
     for r in index.shops:
-        if district and r.get("district") != district or cuisine and cuisine not in r.get("cuisine", ()):
+        if not index.in_place(district, r.get("district")) or cuisine and cuisine not in r.get("cuisine", ()):
             continue
         award = (r.get("michelin") or {}).get("award")
         if michelin and award not in MICHELIN_FILTERS[michelin]:
@@ -290,7 +311,8 @@ def search_restaurants(store, query="", district=None, cuisine=None, latitude=No
         order = (away,) if near else (-authors, -posts, bool(r.get("chain")), -filled)
         found.append((order, r["id"], r, away))
     found.sort(key=lambda f: f[:2])
-    body = {"total": len(found), **({"excluded_price_unknown": unpriced} if price else {}), "restaurants": [_shop(r, away) for _o, _i, r, away in found[:limit]]}
+    body = {"total": len(found), **({"excluded_price_unknown": unpriced} if price else {}),
+            "restaurants": [_shop(r, away, index) for _o, _i, r, away in found[:limit]]}
     if not found:
         body["hint"] = "沒有符合的店。很多店 OpenStreetMap 沒收錄，可改用 search_food_posts 找食記，或放寬條件。"
     return _envelope(store, index, **body)
@@ -301,7 +323,7 @@ def get_restaurant(store, restaurant_id):
     r = index.by_id.get((restaurant_id or "").strip())
     if r is None:
         raise FoodError(f"找不到 id「{restaurant_id}」。id 長得像 node-123456，請先用 search_restaurants 取得。")
-    out = _shop(r)
+    out = _shop(r, index=index)
     for key in ("phone", "website", "opening_hours"):
         if r.get(key):
             out[key] = _clean(r[key], 300)
@@ -314,11 +336,12 @@ def get_restaurant(store, restaurant_id):
         out["checked"] = {"date": info["checked"], "sources": info.get("sources", {})}
     if r.get("lat") is not None:
         out["latitude"], out["longitude"] = r["lat"], r["lng"]
-    where = " ".join(filter(None, (r["name"], r.get("branch"), r.get("address") or f"台北市{r.get('district', '')}")))
+    place = f"{index.city_of.get(r.get('district'), '')}{r.get('district', '')}"
+    where = " ".join(filter(None, (r["name"], r.get("branch"), r.get("address") or place)))
     out["google_maps"] = "https://www.google.com/maps/search/?api=1&query=" + urllib.parse.quote(where)
     if r.get("cuisine_guessed"):
         out["cuisine_note"] = "菜系由店名推定"
-    out["reviews"] = [_post(p) for p in _posts_of(r)]
+    out["reviews"] = [_post(p, index) for p in _posts_of(r)]
     return _envelope(store, index, restaurant=out,
                      note="營業時間是 OpenStreetMap 格式（Mo=週一…Su=週日），可能過時；沒寫星期代表來源未說明公休日；有 checked 的店是在該日期對照來源查證的。出發前請向店家確認。")
 
@@ -336,7 +359,8 @@ def search_food_posts(store, query="", district=None, source="all", since_days=3
     oldest = ((today or date.today()) - timedelta(days=since_days)).isoformat()
     found = []
     for p in index.posts:
-        if (p.get("date") or "") < oldest or district and p.get("district") != district:
+        city = p.get("city") or index.city_of.get(p.get("district"))
+        if (p.get("date") or "") < oldest or district and district not in (p.get("district"), city):
             continue
         if source != "all" and (p.get("source") == "ptt") != (source == "ptt"):
             continue
@@ -344,10 +368,10 @@ def search_food_posts(store, query="", district=None, source="all", since_days=3
             continue
         if price and (p.get("price") or {}).get("tier") != price:
             continue
-        text = fold(" ".join(str(p.get(k) or "") for k in ("title", "address", "district", "source", "author")))
+        text = fold(" ".join(str(p.get(k) or "") for k in ("title", "city", "address", "district", "source", "author")))
         if all(w in text for w in words):
             found.append(p)
-    body = {"total": len(found), "posts": [_post(p) for p in found[:limit]]}
+    body = {"total": len(found), "posts": [_post(p, index) for p in found[:limit]]}
     if not found:
         body["hint"] = "沒有符合的食記。只能搜尋標題、地址與來源，不含內文；試試更短的關鍵字或拿掉行政區。"
     return _envelope(store, index, **body)
@@ -357,7 +381,7 @@ def list_options(store):
     index = store.index()
     ptt = sum(p.get("source") == "ptt" for p in index.posts)
     return _envelope(
-        store, index, restaurants=len(index.shops),
+        store, index, restaurants=len(index.shops), cities=index.cities,
         districts=dict(sorted(index.districts.items(), key=lambda kv: -kv[1])),
         cuisines={k: index.cuisines[k] for k in index._ranked(index.cuisines)},
         post_sources=[{"name": "PTT 美食版", "posts": ptt}]
