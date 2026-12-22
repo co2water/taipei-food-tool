@@ -9,9 +9,9 @@
 <meta property="og:description" content="台北市 12 區的餐廳、咖啡店與小吃，附 PTT 美食版與美食部落格近一年的食記連結。">
 <meta property="og:type" content="website">
 <meta name="color-scheme" content="light dark">
-<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230066cc'/%3E%3Cpath d='M6 15h20a10 10 0 0 1-20 0z' fill='%23fff'/%3E%3Cpath d='M12 5v6M16 4v7M20 5v6' stroke='%23fff' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E">
+<meta name="theme-color" content="#111111" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#111111" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%231a1a1a'/%3E%3Cpath d='M6 15h20a10 10 0 0 1-20 0z' fill='%23fff'/%3E%3Cpath d='M12 5v6M16 4v7M20 5v6' stroke='%23fff' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E">
 <!-- 地圖元件由 CDN 載入；載入失敗時列表仍可用 -->
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha384-sHL9NAb7lN7rfvG5lfHpm643Xkcjzp4jFvuavGOndn6pjVqS6ny56CAt3nsEVT4H" crossorigin="anonymous">
 <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.css" integrity="sha384-pmjIAcz2bAn0xukfxADbZIb3t8oRT9Sv0rvO+BR5Csr6Dhqq+nZs59P0pPKQJkEV" crossorigin="anonymous">
@@ -19,8 +19,16 @@
 </head>
 <body>
 <header class="masthead">
-  <h1>台北餐廳地圖</h1>
-  <p id="facts" class="facts">台北市 12 區的店家資料與食記</p>
+  <div class="hero">
+    <p class="eyebrow">Taipei Food Map · 台北 12 區</p>
+    <h1>台北餐廳地圖</h1>
+    <p class="lede">每一家店的位置、價位與近一年的食記，整理在同一張地圖上。</p>
+    <div class="hero-actions">
+      <button id="hero-near" type="button" class="cta">找附近的店</button>
+      <button id="hero-michelin" type="button" class="cta ghost">看米其林地圖</button>
+    </div>
+  </div>
+  <dl id="facts" class="stats" aria-label="資料概況"></dl>
 </header>
 
 <form class="controls" id="controls" role="search" aria-label="搜尋與篩選">
