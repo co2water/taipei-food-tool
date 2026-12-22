@@ -230,26 +230,21 @@ function applyFilters() {
   if (state.view !== "list") renderMap();
 }
 
-/* 卡片底部的規格欄：小標籤加數值 */
-function shopSpecs(r) {
-  const specs = [
-    r.price && ["每人", priceText(r.price).replace(/^每人 ?/, "")],
-    state.here && r._away < Infinity && ["距離", distanceText(r._away)],
-    r._posts && ["食記", `${r._posts} 篇`],
-    isRanked(r) && ["評分", scoreText(r)],
-  ].filter(Boolean);
-  return specs.length ? `<span class="specs">${specs.map(([k, v]) =>
-    `<span class="spec"><span class="spec-label">${k}</span><span class="spec-value">${esc(v)}</span></span>`).join("")}</span>` : "";
-}
 function shopRow(r) {
   const kind = [r.district, kindText(r)].filter(Boolean).join(" · ");
+  const side = [
+    state.here && r._away < Infinity ? `<b class="nowrap">${distanceText(r._away)}</b>` : "",
+    isRanked(r) ? `<b>${esc(scoreText(r))}</b>` : "",
+    r._posts ? `<b class="nowrap">${r._posts} 篇食記</b>` : "",
+    state.favorites.has(r.id) ? '<span class="nowrap">已收藏</span>' : "",
+  ].join("");
   return `<li><button type="button" class="shop" data-id="${esc(r.id)}">
-    <span class="shop-kind">${esc(kind) || "尚無分類"}${state.favorites.has(r.id) ? '<span class="faved">已收藏</span>' : ""}</span>
     <span class="shop-name">${esc(title(r))}${r.sample ? ' <span class="sample">範例</span>' : ""}</span>
     ${awardBadge(r)}
     ${r.info && r.info.status ? `<span class="shop-status">${esc(r.info.status)}</span>` : ""}
+    <span class="shop-meta">${esc(kind) || "尚無分類"}</span>
     ${r.address ? `<span class="shop-meta">${esc(shortAddress(r))}</span>` : ""}
-    ${shopSpecs(r)}
+    ${r.price || side ? `<span class="shop-foot"><span class="nowrap">${esc(priceText(r.price))}</span><span class="shop-side">${side}</span></span>` : ""}
   </button></li>`;
 }
 
@@ -553,14 +548,11 @@ async function init() {
   [...state.shops].sort((a, b) => collator.compare(a.name, b.name)).forEach((r, i) => { r._order = i; });
   state.shops.forEach((r) => { prepare(r); state.byId.set(r.id, r); });
   const m = state.meta;
-  const updated = m.ptt_updated_at || m.osm_updated_at || "";
-  const starred = state.shops.filter((r) => awardOk(r, "any")).length;
   $("facts").innerHTML = [
-    ["店家", num(state.shops.length), "家"],
-    state.latest.length && ["近一年食記", num(state.latest.length), "篇"],
-    starred && ["米其林", num(starred), "家"],
-    updated && ["資料更新", updated.slice(5).replace("-", "/"), ""],
-  ].filter(Boolean).map(([k, v, unit]) => `<div><dt>${k}</dt><dd>${esc(v)}<small>${unit}</small></dd></div>`).join("");
+    `${num(state.shops.length)} 家店`,
+    state.latest.length ? `近一年 ${num(state.latest.length)} 篇食記` : "",
+    m.ptt_updated_at || m.osm_updated_at ? `${m.ptt_updated_at || m.osm_updated_at} 更新` : "",
+  ].filter(Boolean).map((part) => `<span>${esc(part)}</span>`).join(" · ");
   if ($("sort").value === "near") $("sort").value = "score";  // 有些瀏覽器重新整理時會還原選單
   fillFilters(); readUrl(); applyFilters(); renderSide(); keyStatus();
 
@@ -581,18 +573,6 @@ async function init() {
     applyFilters();
   });
   $("share").addEventListener("click", share);
-  const toControls = () => $("controls").scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
-  $("hero-near").addEventListener("click", () => {
-    toControls();
-    if (!state.here) locate();
-    else if ($("sort").value !== "near") { sortByNear(); applyFilters(); }
-  });
-  $("hero-michelin").addEventListener("click", () => {
-    $("michelin").value = "any";
-    applyFilters();
-    setView("map");
-    toControls();
-  });
   $("reset").addEventListener("click", () => {
     ["search", "district", "cuisine", "price", "michelin"].forEach((id) => { $(id).value = ""; });
     ["fav-only", "posts-only"].forEach((id) => { $(id).checked = false; });
