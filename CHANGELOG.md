@@ -4,7 +4,7 @@
 
 ## [Unreleased]
 
-- 6 個不接受雲端主機連線的部落格改由維護者的電腦收集（`python -m pipeline.local_blogs --upload`），線上更新讀取結果。
+- 6 個不接受雲端主機連線的部落格改由維護者的電腦收集（`python -m pipeline.local_blogs --upload`），線上更新讀取結果；`scripts/update-local-blogs.ps1` 供排程每月執行。
 
 ## [0.8.0] - 2026-12-24
 

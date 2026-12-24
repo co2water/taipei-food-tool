@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import argparse
 import subprocess
+import sys
+from datetime import date
 from pathlib import Path
 
 from .live import collect_blogs
@@ -34,6 +36,9 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="在自己電腦上收集不接受雲端主機連線的部落格")
     parser.add_argument("--upload", metavar="OWNER/REPO", help="收集後用 gh 上傳給線上更新使用")
     args = parser.parse_args()
-    main()
+    started = date.today().isoformat()
+    status = main()
     if args.upload:
         upload(args.upload)
+        print(f"已上傳到 {args.upload}")
+    sys.exit(any((s["updated_at"] or "") < started for s in status))  # 有站沒抓到時回傳 1，排程紀錄看得出來
