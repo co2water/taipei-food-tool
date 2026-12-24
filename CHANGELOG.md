@@ -14,7 +14,7 @@
 - 標題寫明在某市、後面才提到別市鄉鎮的（「台北 宜蘭羅東肉羹」），以開頭的市為準。
 - 有的部落格一次給 100 篇會回傳空白，改分小批抓。
 - MCP：涵蓋範圍擴大到宜蘭、花蓮。
-- 6 個不接受雲端主機連線的部落格改由維護者的電腦收集（`python -m pipeline.local_blogs --upload`），線上更新讀取結果；`scripts/update-local-blogs.ps1` 供排程每月執行。
+- 7 個不接受雲端主機連線的部落格改由維護者的電腦收集（`python -m pipeline.local_blogs --upload`），線上更新讀取結果；`scripts/update-local-blogs.ps1` 供排程每月執行。
 
 ## [0.8.0] - 2026-12-24
 

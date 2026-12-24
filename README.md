@@ -251,7 +251,7 @@ python3 -m pipeline.build --fetch-osm --fetch-ptt --rss-url <RSS> --summarize ol
 - **快取**放在 `data/.cache/`，不進 repo；GitHub Actions 用 actions/cache 保存。
 - **自己策展的店**寫在 `data/curated.json`，欄位會優先於 OSM；`community_score`（0–1）計入評分。
 - **部落格**：來源在 `data/blogs.json`，目前 32 個。第一次回溯一年（共約一百個請求），之後只抓新文章。
-  其中 6 個不接受雲端主機連線（標了 `"collect": "local"`），要在自己的電腦上執行
+  其中 7 個不接受雲端主機連線（標了 `"collect": "local"`），要在自己的電腦上執行
   `python -m pipeline.local_blogs --upload OWNER/REPO`，結果放在 `blog-facts` release 給每日更新讀取；
   Windows 可用工作排程器每月執行一次 `scripts/update-local-blogs.ps1`。
   內文只在記憶體裡找地址、電話、每人費用、是否業配，用完即丟。每次抓取前都重查 robots.txt，

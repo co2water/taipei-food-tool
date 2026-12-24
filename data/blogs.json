@@ -53,7 +53,7 @@
     {"name": "Mys旅人誌", "host": "sekainomys.com", "type": "wordpress", "category": [4, 233, 612, 234]},
     {"name": "捲捲頭 ♡ 品味生活", "host": "curly.com.tw", "type": "wordpress", "category": [22, 56]},
     {"name": "滿分的旅遊札記", "host": "fullfenblog.tw", "type": "wordpress", "category": [119, 118], "sponsored_categories": [52]},
-    {"name": "Tiss玩味食尚", "host": "tisshuang.com", "type": "wordpress", "category": [47, 57]},
+    {"name": "Tiss玩味食尚", "host": "tisshuang.com", "type": "wordpress", "collect": "local", "category": [47, 57]},
     {"name": "13's幸福食光", "host": "13blog.tw", "type": "wordpress", "category": [194, 179, 9289, 182]}
   ]
 }
