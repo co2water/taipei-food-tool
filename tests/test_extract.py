@@ -174,6 +174,35 @@ class TestScope(unittest.TestCase):
         ):
             self.assertEqual(extract.classify_scope(title), "new_taipei", title)
 
+    def test_other_cities(self):
+        for title, scope, district in (
+            ("[食記] 桃園市中壢區。Pairrrrrr Cafe", "taoyuan", "中壢區"),
+            ("[食記] [新竹] 珍記教堂米粉湯 ～台北30年老店", "hsinchu", None),
+            ("[食記] [新竹竹北] 十八子小龍包", "hsinchu", "竹北市"),
+            ("[食記] 新竹縣新豐鄉。和宮麵食館", "hsinchu", "新豐鄉"),
+            ("[食記] 竹北 鮨安 八訪", "hsinchu", "竹北市"),
+            ("[食記] 五方蔬菜煎餅 新竹北區 酥脆蔬菜煎餅加蛋", "hsinchu", "新竹北區"),
+            ("[食記] 台中 豐原區｜蘿娜印度廚坊", "taichung", "豐原區"),
+            ("[食記] 台中大安區 某店", "taichung", "台中大安區"),
+            ("【台中北區美食推薦】山東老牌水餃牛肉麵", "taichung", "台中北區"),
+        ):
+            self.assertEqual(extract.classify_scope(title), scope, title)
+            self.assertEqual(top(title, source="ptt")["district"], district, title)
+
+    def test_weaker_signs_of_a_city(self):
+        for title, scope in (("【2026台中合菜餐廳推薦】十家必吃", "taichung"), ("[中壢美食]某某小館", "taoyuan"),
+                             ("[食記] 桃園。海霸王（城市商旅桃園航空館）", "taoyuan"), ("[食記] 台中太平洋SOGO 某店", "taichung"),
+                             ("比台中好吃的花蓮某店", "unknown"), ("[食記] 桃園機場貴賓室", "outside")):
+            self.assertEqual(extract.classify_scope(title), scope, title)
+        self.assertIsNone(top("[食記] 台中太平洋百貨 某某小館", source="ptt")["district"])
+        self.assertEqual(top("[食記] 桃園縣中壢市 某某小館", source="ptt")["district"], "中壢區")
+
+    def test_same_named_places(self):
+        self.assertEqual(top("[食記] 台北大安 某某小館", source="ptt")["district"], "大安區")
+        # 東區、北區很多縣市都有；路名不是區名
+        self.assertEqual(extract.classify_scope("[食記] 東區 某某小館"), "unknown")
+        self.assertIsNone(top("[食記] 台中大雅路 某某小館", source="ptt")["district"])
+
     def test_ambiguous_short_names_need_more(self):
         # 「新店」單獨出現可能是「新開的店」，不判定
         self.assertEqual(extract.classify_scope("[食記] 新店 某店"), "unknown")
@@ -200,9 +229,9 @@ class TestScope(unittest.TestCase):
 
     def test_outside(self):
         for title in (
-            "[食記] 桃園市中壢區。Pairrrrrr Cafe",
+            "[食記] 宜蘭 某店",
             "[食記] 曼谷 鐵道旁咖啡店-JACK Rails Slow Bar",
-            "[食記] [新竹] 珍記教堂米粉湯 ～台北30年老店",
+            "[食記] 台南市中西區。某店",
             "[食記] 高雄.鼓山 - 丹丹漢堡",
             "[食記] 國泰航空CX443 TPE台北-HKG香港 A321neo",
         ):

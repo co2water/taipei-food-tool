@@ -1,4 +1,4 @@
-"""taipei-food-mcp：讓個人 agent 查台北、新北餐廳與食記（唯讀）。
+"""taipei-food-mcp：讓個人 agent 查台北、新北、桃園、新竹、台中的餐廳與食記（唯讀）。
 
 stdio（預設，給 Claude Code / Claude Desktop 等由 agent 啟動的用法）：
     taipei-food-mcp
@@ -18,13 +18,14 @@ from pydantic import Field
 from . import __version__, core
 
 INSTRUCTIONS = (
-    "Read-only data on about 21,000 restaurants, cafes and eateries in Taipei City (12 districts) and New Taipei "
-    "City (29 districts; not Keelung or Taoyuan). The district argument also takes a whole city: 台北市 or 新北市. "
-    "with links to the past year's reviews on PTT Food and Taiwanese food blogs. Data is in Traditional Chinese: "
+    "Read-only data on about 34,000 restaurants, cafes and eateries in five areas of Taiwan: 台北市, 新北市, 桃園市, "
+    "新竹縣市 (city and county together) and 台中市; no other cities. The district argument also takes a whole area, "
+    "for example 台中市 or 新竹縣. Same-named districts carry the city: 台中大安區, 新竹東區; plain 大安區 is Taipei's. "
+    "Shops come with links to the past year's reviews on PTT Food and Taiwanese food blogs. Data is in Traditional Chinese: "
     "query with Traditional Chinese words. Typical flow: search_restaurants, then get_restaurant for phone, hours "
     "and review links. Many shops are missing from OpenStreetMap, so when a shop is not found try search_food_posts. "
     "Only post titles and facts are available, never the review text: do not describe what a review says beyond its "
-    "title; give the user the link instead of fetching it yourself (PTT's robots.txt asks AI agents not to). review_authors counts people who wrote about a shop, it is not a quality rating. "
+    "title; give the user the link instead of fetching it yourself (robots.txt on PTT and on some blogs asks AI agents not to). review_authors counts people who wrote about a shop, it is not a quality rating. "
     "price_per_person is null for most shops: that means unknown, never cheap or expensive. When estimated is true it "
     "was inferred from menu items or shop type, so say it is an estimate. Few shops on the map have a price above 500 "
     "TWD, so for mid or high budgets also call search_food_posts with the same price. "
@@ -34,12 +35,12 @@ INSTRUCTIONS = (
 )
 READ_ONLY = ToolAnnotations(read_only_hint=True, destructive_hint=False, idempotent_hint=True, open_world_hint=True)
 
-server = MCPServer(name="taipei-food", title="大台北餐廳地圖", version=__version__,
+server = MCPServer(name="taipei-food", title="台灣餐廳地圖", version=__version__,
                    instructions=INSTRUCTIONS, website_url=core.SITE)
 store = core.Store()
 
 Query = Annotated[str, Field(description="關鍵字，空格分隔代表全部都要符合，例如「永康街 牛肉麵」", max_length=100)]
-District = Annotated[str | None, Field(description="行政區或整個市，例如「大安區」「板橋」「新北市」")]
+District = Annotated[str | None, Field(description="行政區或整個縣市，例如「大安區」「板橋」「台中西區」「竹北」「台中市」")]
 Price = Annotated[Literal["low", "mid", "high"] | None, Field(
     description="每人費用（台幣）：low＝500 以下、mid＝501–3000、high＝超過 3000。價位未取得的會被排除")]
 Limit = Annotated[int, Field(description="回傳筆數", ge=1, le=core.MAX_LIMIT)]
@@ -66,7 +67,7 @@ def search_restaurants(
     michelin: Annotated[Literal["any", "star", "bib", "selected"] | None, Field(
         description="只要《臺灣米其林指南》收錄的店：any＝全部、star＝星級、bib＝必比登推介、selected＝入選（原餐盤）")] = None,
 ) -> dict[str, Any]:
-    """依店名、路名、行政區、菜系、每人費用、米其林或座標找台北市、新北市的餐廳。沒給座標時，寫過的作者多的排前面。"""
+    """依店名、路名、行政區、菜系、每人費用、米其林或座標找台北、新北、桃園、新竹、台中的餐廳。沒給座標時，寫過的作者多的排前面。"""
     return _call(core.search_restaurants, query, district, cuisine, latitude, longitude,
                  radius_m, with_reviews_only, limit, price, michelin)
 
@@ -89,7 +90,7 @@ def search_food_posts(
     exclude_sponsored: Annotated[bool, Field(description="排除疑似業配")] = False,
     limit: Limit = 10,
 ) -> dict[str, Any]:
-    """找近一年的台北、新北食記（標題、日期、店址、連結），新的在前。包含地圖上還沒收錄的店。"""
+    """找近一年台北、新北、桃園、新竹、台中的食記（標題、日期、店址、連結），新的在前。包含地圖上還沒收錄的店。"""
     return _call(core.search_food_posts, query, district, source, since_days, exclude_sponsored, limit, price)
 
 
@@ -100,7 +101,7 @@ def list_options() -> dict[str, Any]:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(prog="taipei-food-mcp", description="台北、新北餐廳與食記的 MCP 伺服器（唯讀）")
+    parser = argparse.ArgumentParser(prog="taipei-food-mcp", description="台北、新北、桃園、新竹、台中餐廳與食記的 MCP 伺服器（唯讀）")
     parser.add_argument("--http", action="store_true", help="改用 Streamable HTTP，只聽 127.0.0.1")
     parser.add_argument("--port", type=int, default=8765, help="HTTP 連接埠（預設 8765）")
     parser.add_argument("--version", action="version", version=__version__)

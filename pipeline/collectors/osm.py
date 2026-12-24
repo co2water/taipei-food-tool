@@ -34,7 +34,7 @@ def build_overpass_query(bbox=TAIPEI_BBOX, amenities=FOOD_AMENITIES, timeout=90)
 
 
 def build_city_query(city="臺北市", amenities=FOOD_AMENITIES, timeout=170):
-    """以行政區域（而非方框）查詢，兩市的店才不會混在一起、也不會混進基隆桃園。"""
+    """以行政區域（而非方框）查詢，各城市的店才不會混在一起。"""
     kinds = "|".join(amenities)
     return (
         f"[out:json][timeout:{timeout}];\n"
@@ -126,7 +126,7 @@ def fetch_osm_restaurants(bbox=TAIPEI_BBOX, timeout=120):
 
 
 def fetch_city_restaurants(city="臺北市", timeout=240, attempts=5, first_wait=20, sleep=time.sleep):
-    """抓整個城市（臺北市、新北市）的店家。Overpass 常滿載（429/502/504），以指數退避重試。"""
+    """抓整個城市（例：臺北市、新竹縣）的店家。Overpass 常滿載（429/502/504），以指數退避重試。"""
     data = urllib.parse.urlencode({"data": build_city_query(city)}).encode("utf-8")
     for attempt in range(attempts):
         request = urllib.request.Request(

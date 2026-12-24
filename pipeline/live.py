@@ -1,7 +1,7 @@
 """真實資料收集：帶本機快取，來源失敗時沿用上一版，不產出半成品。
 
-- OSM：預設 7 天才重抓一次台北市、新北市全部店家（兩市分開抓、分開快取）。
-- PTT：第一次回溯近一年的「台北」「新北」與新北大區的搜尋結果（每頁間隔 2 秒），
+- OSM：每個城市滿 7 天才重抓一次全部店家（分開抓、分開快取）。
+- PTT：第一次回溯近一年各城市與大區的搜尋結果（每頁間隔 2 秒），
   之後每天只抓到「整頁都看過」為止。
 快取在 data/.cache/（.gitignore 排除），GitHub Actions 用 actions/cache 保存，
 不 commit 進 repo。PTT 只存標題／日期／作者 ID／推文數／連結。
@@ -20,12 +20,11 @@ from .collectors import blogs, osm, ptt
 from .extract import classify_scope
 
 OSM_MAX_AGE_DAYS = 7
-# 遠低於此視為回應不完整（2026-12 實測：台北市約 1.4 萬家，新北市約 7 千家）
-OSM_MIN_POIS = {"taipei": 5000, "new_taipei": 3500}
-OSM_CACHE = {"taipei": "osm.json", "new_taipei": "osm-new_taipei.json"}
-# PTT 標題多半寫「新北板橋」，但也有只寫「三重」的，大區各搜一次
+# 遠低於此視為回應不完整（2026-12 實測的一半左右）
+OSM_MIN_POIS = {"臺北市": 5000, "新北市": 3500, "桃園市": 1900, "新竹市": 500, "新竹縣": 450, "臺中市": 3500}
+# PTT 標題多半寫「新北板橋」，但也有只寫「三重」「竹北」的，大區各搜一次
 PTT_QUERIES = ("台北", "新北", "板橋", "三重", "中和", "永和", "新莊", "新店", "土城", "蘆洲",
-               "汐止", "淡水", "林口", "樹林")
+               "汐止", "淡水", "林口", "樹林", "桃園", "中壢", "新竹", "竹北", "台中")
 PTT_MAX_PAGES = 20
 PTT_KEEP_DAYS = 365
 BLOG_OVERLAP_DAYS = 3  # 增量抓取往回重疊幾天，接住晚發布或改期的文章
@@ -48,16 +47,19 @@ def _write(path, payload):
 def collect_osm(cache_dir, today=None, fetch=osm.fetch_city_restaurants, city="taipei"):
     """回傳 (pois, 資料日期)。抓取失敗時沿用舊快取；連舊快取都沒有才拋錯。"""
     today = today or date.today()
-    path = Path(cache_dir) / OSM_CACHE[city]
+    path = Path(cache_dir) / ("osm.json" if city == "taipei" else f"osm-{city}.json")
     cached = _read(path)
     if cached:
         age = (today - date.fromisoformat(cached["fetched_at"])).days
         if 0 <= age < OSM_MAX_AGE_DAYS:
             return cached["pois"], cached["fetched_at"]
     try:
-        pois = fetch(CITIES[city]["osm_name"])
-        if len(pois) < OSM_MIN_POIS[city]:
-            raise ValueError(f"只取得 {len(pois)} 家，回應可能不完整")
+        pois = []
+        for name in CITIES[city]["osm_names"]:
+            found = fetch(name)
+            if len(found) < OSM_MIN_POIS[name]:
+                raise ValueError(f"{name}只取得 {len(found)} 家，回應可能不完整")
+            pois += found
     except (OSError, ValueError) as err:
         if not cached:
             raise
@@ -68,10 +70,10 @@ def collect_osm(cache_dir, today=None, fetch=osm.fetch_city_restaurants, city="t
 
 
 def collect_osm_all(cache_dir, today=None, fetch=osm.fetch_city_restaurants):
-    """兩市店家合併；資料日期取較舊的一市。
+    """各城市店家合併；資料日期取最舊的一市。
 
-    某市從沒抓成功過（剛加入、又碰上 Overpass 故障）時先略過它，不拖累另一市的每日更新；
-    兩市都沒有資料才拋錯。
+    某市從沒抓成功過（剛加入、又碰上 Overpass 故障）時先略過它，不拖累其他城市的每日更新；
+    全部沒有資料才拋錯。
     """
     pois, dates, error = [], [], None
     for city in CITIES:

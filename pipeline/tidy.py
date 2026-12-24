@@ -111,7 +111,7 @@ def compact_post(post):
 
 
 def compact(restaurant):
-    """只留網站用得到、且有值的欄位（台北加新北兩萬多家，檔案大小有感）。"""
+    """只留網站用得到、且有值的欄位（四萬家左右，檔案大小有感）。"""
     out = _pick(restaurant, _PLACE_FIELDS)
     for field in ("lat", "lng"):
         if field in out:

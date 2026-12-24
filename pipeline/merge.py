@@ -14,7 +14,7 @@ import re
 import unicodedata
 
 from . import matching
-from .cities import ALL_DISTRICTS
+from .cities import ALL_DISTRICTS, district_in_address
 
 DEFAULT_MAX_DISTANCE_M = 150
 
@@ -65,13 +65,8 @@ def map_cuisine(cuisines):
 
 
 def district_from_address(address):
-    """由地址抽行政區（須為台北市 12 區之一），抽不到回 None，不猜。"""
-    if not address:
-        return None
-    for district in ALL_DISTRICTS:
-        if district in address:
-            return district
-    return None
+    """從地址字串判定行政區，找不到回 None（不猜）。"""
+    return district_in_address(address)
 
 
 def address_similarity(a, b):
@@ -189,7 +184,7 @@ def _new_restaurant(poi, taken_ids):
 
 
 class _Grid:
-    """座標網格索引：台北加新北兩萬多家時，只比對附近格子裡的店。"""
+    """座標網格索引：四萬家時，只比對附近格子裡的店。"""
 
     def __init__(self, cell_m):
         self._lat = max(cell_m, 30) / 110_000

@@ -1,29 +1,30 @@
-"""台北市、新北市地址與電話的抽取、正規化比對。"""
+"""涵蓋城市（見 cities.py）的地址與電話抽取、正規化比對。"""
 from __future__ import annotations
 
 import re
 import unicodedata
 
-from .cities import ALL_DISTRICTS, CITY_NAMES, city_of
+from .cities import AREA_ALT, CITY_PREFIX, RAW_ALT, resolve
 
-DISTRICTS = ALL_DISTRICTS
 _DIGITS = {c: str(i) for i, c in enumerate("〇一二三四五六七八九")}
 _NUM = r"[0-9〇一二三四五六七八九十]+"
 _STREET = (
     r"(?P<road>[一-鿿]{1,6}?(?:大道|路|街))"
-    rf"(?:\s*(?P<sec>{_NUM})\s*段)?"
+    rf"(?:\s*(?P<sec>[東西南北]?{_NUM})\s*段)?"  # 竹北有「光明六路東一段」
     rf"(?:\s*(?P<lane>{_NUM})\s*巷)?"
     rf"(?:\s*(?P<alley>{_NUM})\s*弄)?"
     rf"\s*(?P<no>{_NUM})(?:\s*[-之]\s*(?P<sub>{_NUM}))?\s*號"
 )
 _STREET_RE = re.compile(_STREET)
 _ADDRESS_RE = re.compile(
-    r"(?P<city>[台臺]北市|新北市)\s*(?P<district>%s)\s*(?:[一-鿿]{1,3}里\s*)?%s" % ("|".join(DISTRICTS), _STREET))
+    rf"(?P<city>{AREA_ALT})\s*(?P<district>{RAW_ALT})\s*(?:[一-鿿]{{1,3}}[里村]\s*)?(?:\d{{1,3}}鄰\s*)?{_STREET}")
 _LABEL_RE = re.compile(r"(?:地址|店址|地點|位置|Address|Add)\s*[:：︰｜|】\]]?\s*", re.I)
 _OTHER_CITY_RE = re.compile(
-    r"\d{0,6}\s*(?:基隆市|桃園市|新竹[市縣]|苗栗縣|[台臺]中市|彰化縣|南投縣|雲林縣|嘉義[市縣]|"
+    r"\d{0,6}\s*(?:基隆市|苗栗縣|彰化縣|南投縣|雲林縣|嘉義[市縣]|"
     r"[台臺]南市|高雄市|屏東縣|宜蘭縣|花蓮縣|[台臺]東縣|澎湖縣|金門縣|連江縣)")
-_PHONE_RE = re.compile(r"(?<!\d)(?:\+?886[\s\-]*|\(?0\)?)\(?2\)?[\s\-)]*(\d{4})[\s\-]*(\d{4})(?!\d)")
+# 02、04 是 8 碼，03 是 7 碼
+_PHONE_RE = re.compile(r"(?<!\d)(?:\+?886[\s\-]*|\(?0\)?)\(?(?:([24])\)?[\s\-)]*(\d{4})[\s\-]*(\d{4})|"
+                       r"(3)\)?[\s\-)]*(\d{3})[\s\-]*(\d{4}))(?!\d)")
 
 
 def _number(text):
@@ -47,22 +48,23 @@ def street_key(address):
     """由店家地址取門牌 key（OSM 地址常省略市區），抽不到回 None。"""
     text = unicodedata.normalize("NFKC", address or "").replace("臺", "台")
     text = re.sub(r"^\d{3,6}\s*", "", text)
-    text = re.sub(r"^(?:台灣)?(?:台北市|新北市)?\s*(?:%s)?\s*(?:[一-鿿]{1,3}里)?" % "|".join(DISTRICTS), "", text)
+    text = re.sub(rf"^(?:台灣(?!大道))?(?:{AREA_ALT})?\s*(?:{RAW_ALT})?\s*(?:[一-鿿]{{1,3}}[里村](?!路|街|大道))?(?:\d{{1,3}}鄰)?", "", text)
     match = _STREET_RE.search(text)
     return _key(match) if match else None
 
 
 def find_addresses(text):
-    """找出文中所有台北市、新北市門牌（市名與區不相符的寫法略過）。"""
+    """找出文中所有涵蓋城市的門牌（市名與區不相符的寫法略過）。"""
     text = unicodedata.normalize("NFKC", text or "")
     found = []
     for m in _ADDRESS_RE.finditer(text):
-        city = city_of(m["district"])
-        if CITY_NAMES[city] != m["city"].replace("臺", "台"):
+        city = CITY_PREFIX[m["city"]]
+        district = resolve(city, m["district"])
+        if not district:
             continue
-        found.append({"text": re.sub(r"\s+", "", m.group(0)).replace("臺北市", "台北市"),
-                      "district": m["district"], "city": city,
-                      "key": f"{m['district']}|{_key(m)}", "start": m.start()})
+        found.append({"text": re.sub(r"\s+", "", m.group(0)).replace("臺", "台", 1),
+                      "district": district, "city": city,
+                      "key": f"{district}|{_key(m)}", "start": m.start()})
     return found
 
 
@@ -81,12 +83,15 @@ def main_address(text, found):
 
 
 def labelled_outside(text):
-    """「地址：」後面是不是台北市、新北市以外的縣市。"""
+    """「地址：」後面是不是涵蓋城市以外的縣市。"""
     text = unicodedata.normalize("NFKC", text or "")
     return any(_OTHER_CITY_RE.match(text, m.end()) for m in _LABEL_RE.finditer(text))
 
 
 def find_phones(text):
-    """文中的 02 市話（台北、新北都是 8 碼，不重複）。"""
+    """文中的市話，不重複。02 只留後 8 碼，其餘加區碼（「4-22334455」「3-5551234」）。"""
     text = unicodedata.normalize("NFKC", text or "")
-    return list(dict.fromkeys(a + b for a, b in _PHONE_RE.findall(text)))
+    found = []
+    for area, a, b, three, c, d in _PHONE_RE.findall(text):
+        found.append(a + b if area == "2" else f"{area}-{a}{b}" if area else f"{three}-{c}{d}")
+    return list(dict.fromkeys(found))

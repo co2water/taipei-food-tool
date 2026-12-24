@@ -36,7 +36,12 @@ class TestDistricts(unittest.TestCase):
         self.assertEqual(locator.locate(24.9677, 121.5420), "新店區")   # 新店捷運站
         self.assertEqual(locator.locate(25.0093, 121.5181), "永和區")   # 頂溪站
         self.assertIsNone(locator.locate(25.1283, 121.7419))            # 基隆廟口
-        self.assertIsNone(locator.locate(24.9937, 121.3010))            # 桃園
+        self.assertEqual(locator.locate(24.9537, 121.2256), "中壢區")   # 中壢車站
+        self.assertEqual(locator.locate(24.8016, 120.9716), "新竹東區")  # 新竹車站
+        self.assertEqual(locator.locate(24.8390, 121.0040), "竹北市")   # 竹北車站
+        self.assertEqual(locator.locate(24.1510, 120.6636), "台中西區")  # 勤美
+        self.assertEqual(locator.locate(24.3480, 120.5870), "台中大安區")
+        self.assertIsNone(locator.locate(24.5600, 120.8200))            # 苗栗
         self.assertIsNone(locator.locate(None, None))
 
 
@@ -87,7 +92,7 @@ class TestOsmCache(unittest.TestCase):
     def test_reuse_then_fall_back_to_stale(self):
         calls = []
 
-        minimum = live.OSM_MIN_POIS["taipei"]
+        minimum = live.OSM_MIN_POIS["臺北市"]
 
         def good(city):
             calls.append(city)
@@ -107,11 +112,18 @@ class TestOsmCache(unittest.TestCase):
             _, day = live.collect_osm(tmp, today=date(2027, 1, 5), fetch=lambda _c: [{"name": "x"}])
             self.assertEqual(day, "2026-12-15")  # 筆數異常少也不採用
 
+    def test_half_of_a_merged_area_missing_is_rejected(self):
+        def fetch(name):  # 新竹市正常、新竹縣回空的：不能只存一半
+            return [{"name": name}] * (1000 if name == "新竹市" else 0)
+
+        with tempfile.TemporaryDirectory() as tmp, self.assertRaises(ValueError):
+            live.collect_osm(tmp, today=TODAY, fetch=fetch, city="hsinchu")
+
     def test_city_never_fetched_is_skipped(self):
         def fetch(city):
-            if city == "新北市":
+            if city != "臺北市":
                 raise urllib.error.URLError("502")
-            return [{"name": city}] * live.OSM_MIN_POIS["taipei"]
+            return [{"name": city}] * live.OSM_MIN_POIS["臺北市"]
 
         with tempfile.TemporaryDirectory() as tmp:
             pois, _ = live.collect_osm_all(tmp, today=TODAY, fetch=fetch)
@@ -121,15 +133,15 @@ class TestOsmCache(unittest.TestCase):
             raise urllib.error.URLError("502")
 
         with tempfile.TemporaryDirectory() as tmp, self.assertRaises(OSError):
-            live.collect_osm_all(tmp, today=TODAY, fetch=down)  # 兩市都沒有資料才算失敗
+            live.collect_osm_all(tmp, today=TODAY, fetch=down)  # 全部沒有資料才算失敗
 
     def test_both_cities_cached_apart(self):
         def fetch(city):
-            return [{"name": city}] * live.OSM_MIN_POIS["taipei"]
+            return [{"name": city}] * live.OSM_MIN_POIS["臺北市"]
 
         with tempfile.TemporaryDirectory() as tmp:
             pois, day = live.collect_osm_all(tmp, today=TODAY, fetch=fetch)
-            self.assertEqual({p["name"] for p in pois}, {"臺北市", "新北市"})
+            self.assertEqual({p["name"] for p in pois}, {"臺北市", "新北市", "桃園市", "新竹市", "新竹縣", "臺中市"})
             self.assertEqual(day, TODAY.isoformat())
 
 

@@ -3,7 +3,7 @@
 離線範例（不發任何網路請求，含 OSM 合併與店名抽取示範）：
     python3 -m pipeline.build --sample
 
-真實網站（OSM 台北市＋新北市 + PTT 近一年，帶快取）：
+真實網站（OSM 各城市 + PTT 近一年，帶快取）：
     python3 -m pipeline.build --live
 
 正式收集（需自行確認各來源條款與頻率）：
@@ -116,7 +116,7 @@ def build(seed_path, feed, out_path, queue_path, today=None, osm_pois=None,
             found = locate.district_in_title(item.get("title"))
             if found:
                 item["district"] = found
-    # 台北、新北以外（PTT Food 版多數食記在外縣市／國外）不對應、不進佇列，只計數
+    # 涵蓋城市以外（PTT Food 版多數食記在外縣市／國外）不對應、不進佇列，只計數
     out_of_scope = [i for i in blog_items + ptt_items if i.get("scope") == "outside"]
     blog_items = [i for i in blog_items if i.get("scope") != "outside"]
     ptt_items = [i for i in ptt_items if i.get("scope") != "outside"]
@@ -204,6 +204,10 @@ def build(seed_path, feed, out_path, queue_path, today=None, osm_pois=None,
         output["meta"]["matched_ptt"] = len(matched_ptt)
         output["meta"]["matched_blog"] = len(matched_blog)
         output["meta"]["cities"] = {c["name"]: list(c["districts"]) for c in cities.CITIES.values()}
+        # 正式寫法不是「市名＋區名」的：台中大安區 -> 台中市大安區、竹北市 -> 新竹縣竹北市
+        output["meta"]["official_names"] = {
+            d: cities.official(d) for c in cities.CITIES.values() for d in c["districts"]
+            if cities.official(d) != c["name"] + d}
         linked = {i["url"]: r["id"] for i, r, _ in matched_ptt + matched_blog}
         for item in ptt_items + blog_items:  # 文章屬於哪個市：先看區，再看標題判定
             city = cities.city_of(item.get("district")) or item.get("scope")
@@ -274,10 +278,10 @@ def collect_live(args):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description="台北、新北餐廳評論整合：資料建置")
+    parser = argparse.ArgumentParser(description="餐廳評論整合：資料建置")
     parser.add_argument("--sample", action="store_true", help="用範例資料離線建置（不發網路請求）")
     parser.add_argument("--live", action="store_true",
-                        help="真實建置：OSM 台北市＋新北市 + PTT 近一年，帶快取與失敗沿用上一版")
+                        help="真實建置：OSM 各城市 + PTT 近一年，帶快取與失敗沿用上一版")
     parser.add_argument("--seed", default=str(ROOT / "data" / "seed.json"))
     parser.add_argument("--feed", default=str(ROOT / "data" / "sample-feed.json"))
     parser.add_argument("--osm-fixture", default=str(ROOT / "data" / "sample-osm.json"),
@@ -366,7 +370,7 @@ def main(argv=None):
                      "ptt_posts": len(posts), "blogs": blog_status,
                      "min_articles": scoring.MIN_ARTICLES}
         print(f"OSM {len(osm_pois)} 家（{osm_date}）、PTT 近一年食記 {len(posts)} 篇（{ptt_date}）、"
-              f"部落格台北、新北文章 {sum(b['posts'] for b in blog_status)} 篇")
+              f"部落格文章 {sum(b['posts'] for b in blog_status)} 篇")
     elif args.sample:
         if __package__ in (None, ""):
             from pipeline.collectors import osm as osm_collector
@@ -397,7 +401,7 @@ def main(argv=None):
         f"（OSM 合併 {result['osm_merged']} 筆、新增 {result['osm_added']} 家），"
         f"部落格對應 {result['matched_blog']} 篇（抽取店名 {result['extracted_blog']} 篇），"
         f"PTT 對應 {result['matched_ptt']} 篇（抽取店名 {result['extracted_ptt']} 篇），"
-        f"審核佇列 {result['queued']} 筆，台北新北以外略過 {result['out_of_scope']} 篇"
+        f"審核佇列 {result['queued']} 筆，涵蓋城市以外略過 {result['out_of_scope']} 篇"
     )
     if place_id_search is not None:
         print(f"Place ID 對應：查詢 {result['place_id_searches']} 家、"

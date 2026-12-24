@@ -1,5 +1,6 @@
 """部落格來源：robots 判斷、事實抽取、快取與失敗隔離、配對規則。全部離線。"""
 import json
+import re
 import tempfile
 import unittest
 import urllib.error
@@ -41,6 +42,9 @@ class TestRobots(unittest.TestCase):
 
 class TestAddresses(unittest.TestCase):
     def test_same_door_written_differently(self):
+        # 「美村路」的「美村」不是村名
+        self.assertEqual(addresses.street_key("403臺中市西區美村路一段203號"), addresses.street_key("美村路1段203號"))
+        self.assertEqual(addresses.street_key("臺中市西屯區潮洋里14鄰市政路581之1號"), addresses.street_key("市政路581號"))
         self.assertEqual(addresses.street_key("106臺北市大安區和平東路二段118巷57號"),
                          addresses.street_key("台北市大安區和平東路2段118巷57號1樓"))
         self.assertEqual(addresses.street_key("忠孝東路四段205巷7弄11號"),
@@ -66,7 +70,11 @@ class TestDerive(unittest.TestCase):
     def test_outside_and_roundup(self):
         p = self.derive("板橋好店", "地址：新北市板橋區文化路一段1號")
         self.assertEqual((p["scope"], p["district"]), ("new_taipei", "板橋區"))
-        self.assertEqual(self.derive("中壢好店", "地址：桃園市中壢區中正路1號")["scope"], "outside")
+        self.assertEqual(self.derive("宜蘭好店", "地址：宜蘭縣羅東鎮中正路1號")["scope"], "outside")
+        p = self.derive("某店", "地址：404台中市北區學士路1號 電話 (04)2233-4455")
+        self.assertEqual((p["scope"], p["district"], p["phone"]), ("taichung", "台中北區", "4-22334455"))
+        p = self.derive("某店", "地址：新竹縣竹北市光明六路東一段12號，電話：03-5551234")
+        self.assertEqual((p["scope"], p["district"], p["phone"]), ("hsinchu", "竹北市", "3-5551234"))
         # 市名和區對不上的寫法不當成門牌
         self.assertNotIn("address", self.derive("某店", "地址：台北市板橋區文化路一段1號"))
         p = self.derive("【台北美食】大安區懶人包", "地址：台北市大安區金華街1號")
@@ -90,6 +98,56 @@ class TestFetch(unittest.TestCase):
         with self.assertRaises(blogs.RobotsDisallowed):
             blogs.fetch_posts(BLOG, "2026-01-01", get=get, sleep=lambda _s: None)
         self.assertEqual(len(calls), 1)
+
+    def test_one_broken_post_does_not_lose_the_page(self):
+        calls = []
+
+        def get(url):
+            if url.endswith("robots.txt"):
+                return ""
+            size, page = (int(x) for x in re.search(r"per_page=(\d+)&page=(\d+)", url).groups())
+            calls.append(size)
+            numbers = range((page - 1) * size, min(page * size, 25))
+            if not numbers:
+                raise urllib.error.HTTPError(url, 400, "past the end", {}, None)
+            text = json.dumps([wp(f"某店{n}", "", link=f"https://blog.example/{n}") for n in numbers], ensure_ascii=False)
+            return text.replace("某店7", '某"店') if 7 in numbers else text
+
+        posts = blogs.fetch_posts(BLOG, "2025-01-01", get=get, sleep=lambda _s: None)
+        self.assertEqual(len(posts), 24)
+        self.assertEqual((calls.count(100), calls.count(10), calls.count(1)), (1, 4, 10))
+
+    def test_broken_posts_do_not_stop_paging(self):
+        def get(url):
+            if url.endswith("robots.txt"):
+                return ""
+            size, page = (int(x) for x in re.search(r"per_page=(\d+)&page=(\d+)", url).groups())
+            numbers = range((page - 1) * size, min(page * size, 250))
+            text = json.dumps([wp(f"某店{n}", "", link=f"https://blog.example/{n}") for n in numbers], ensure_ascii=False)
+            return text.replace("某店", '某"店', 1) if set(numbers) & set(range(6)) else text
+
+        self.assertEqual(len(blogs.fetch_posts(BLOG, "2025-01-01", get=get, sleep=lambda _s: None)), 244)
+
+    def test_challenge_page_is_a_failure(self):
+        calls = []
+
+        def get(url):
+            calls.append(url)
+            return "" if url.endswith("robots.txt") else "<html>Just a moment...</html>"
+
+        with self.assertRaises(ValueError):
+            blogs.fetch_posts(BLOG, "2025-01-01", get=get, sleep=lambda _s: None)
+        self.assertEqual(len(calls), 2)  # 不再細分重抓
+
+    def test_exactly_full_last_page(self):
+        def get(url):
+            if url.endswith("robots.txt"):
+                return ""
+            if "&page=2&" in url:
+                raise urllib.error.HTTPError(url, 400, "past the end", {}, None)
+            return json.dumps([wp(f"某店{n}", "", link=f"https://blog.example/{n}") for n in range(100)])
+
+        self.assertEqual(len(blogs.fetch_posts(BLOG, "2025-01-01", get=get, sleep=lambda _s: None)), 100)
 
     def test_old_cache_scope_is_migrated(self):
         old = {"blog.example": {"fetched_at": "2026-12-15", "facts": 2, "posts": [
@@ -163,6 +221,13 @@ class TestLocator(unittest.TestCase):
         shops = [shop("阿明麵店老店", 1, **{"addr:full": "台北市大安區金華街1號"})]
         self.assertEqual(self.find(shops, "阿明麵店老店", district="大安區",
                                    address="台北市大安區信義路三段9號")[1], "address_mismatch")
+
+    def test_other_branch_in_same_district_is_not_guessed(self):
+        shops = [shop("麵匡匡拉麵食堂", 1, district="中壢區", branch="中壢新明店")]
+        title = "【麵匡匡拉麵食堂中壢%s店】內壢拉麵推薦"
+        self.assertEqual(self.find(shops, title % "文化二", district="中壢區")[1], "branch_mismatch")
+        self.assertEqual(self.find(shops, title % "新明", district="中壢區")[0], 1)
+        self.assertEqual(self.find(shops, "麵匡匡拉麵食堂｜中壢排隊名店", district="中壢區")[0], 1)
 
     def test_generic_and_midsentence_names_ignored(self):
         shops = [shop("牛肉麵", 1), shop("好滋味", 2)]

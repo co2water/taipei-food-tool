@@ -135,14 +135,17 @@ class Index:
             self.posts = sorted(({**p, "restaurant_id": r["id"]} for r in self.shops for p in _posts_of(r)),
                                 key=lambda p: p.get("date") or "", reverse=True)
         self.by_id = {r["id"]: r for r in self.shops}
-        # 0.6 起資料涵蓋台北市與新北市；舊資料沒有 meta.cities，視為只有台北市
+        # 舊資料沒有 meta.cities，視為只有台北市
         cities = self.meta.get("cities") or {"台北市": sorted({r["district"] for r in self.shops if r.get("district")})}
         self.city_of = {d: city for city, districts in cities.items() for d in districts}
+        # 「台中大安區」-> 「台中市大安區」、「竹北市」-> 「新竹縣竹北市」；其餘就是市名加區名
+        names = self.meta.get("official_names") or {}
+        self.official = {d: names.get(d, city + d) for d, city in self.city_of.items()}
         self.cities = {city: sum(self.city_of.get(r.get("district")) == city for r in self.shops) for city in cities}
         self.shop_text = {r["id"]: fold(" ".join(map(str, (
             r.get("name"), r.get("branch") or "", r.get("district") or "", r.get("address") or "",
             *r.get("cuisine", ()), *r.get("tags", ()), *(r.get("michelin") or {}).get("names", ()),
-            self.city_of.get(r.get("district"), ""))))) for r in self.shops}
+            self.city_of.get(r.get("district"), ""), self.official.get(r.get("district"), ""))))) for r in self.shops}
         self.districts, self.cuisines = {}, {}
         for r in self.shops:
             if r.get("district"):
@@ -151,22 +154,31 @@ class Index:
                 self.cuisines[c] = self.cuisines.get(c, 0) + 1
 
     def district(self, value):
-        """行政區或整個市（「新北市」「新北」「台北」都可以）；回傳正規化的名稱。"""
+        """行政區或整個縣市（「新北市」「台中」「新竹縣」都可以）；回傳正規化的名稱。"""
         if not value:
             return None
         folded = fold(value)
         for city in self.cities:
-            if folded in (city, city.removesuffix("市")):
+            if folded in (city, city[:2]):
                 return city
-        wanted = re.sub(r"^(?:台北市|新北市)", "", folded).removesuffix("區") + "區"
-        if wanted not in self.districts:
-            raise FoodError(f"沒有「{value}」這個行政區。可用：{'、'.join(self.cities)}（整個市），"
-                            f"或{'、'.join(sorted(self.districts))}")
-        return wanted
+        if any(name.startswith(folded) for name in self.official.values()) and re.fullmatch(r"..[市縣]", folded):
+            return folded  # 只要新竹市或新竹縣
+        if re.fullmatch(r"..縣", folded) and any(city[:2] == folded[:2] for city in self.cities):
+            return next(city for city in self.cities if city[:2] == folded[:2])  # 升格前的「桃園縣」
+        folded = re.sub(r"(?<=..)[區市鎮鄉]$", "", folded)
+        for name in self.districts:  # 完整寫法優先；沒寫市名的「大安區」是台北的
+            full = self.official.get(name, name)
+            short = full[:2] + full[3:]
+            if folded in (name[:-1], full[:-1], short[:-1]):
+                return name
+        similar = [n for n in sorted(self.districts) if folded in n or len(self.districts) < 20]
+        raise FoodError(f"沒有「{value}」這個行政區。可用整個縣市：{'、'.join(self.cities)}；"
+                        + (f"或{'、'.join(similar)}" if similar else "行政區清單見 list_options"))
 
-    def in_place(self, place, district):
-        """place 是 district() 的結果：行政區要相同，市名則看區屬於哪個市。"""
-        return not place or place == district or place == self.city_of.get(district)
+    def in_place(self, place, district, city=None):
+        """place 是 district() 的結果：行政區要相同，縣市名則看區屬於哪裡。"""
+        return (not place or place in (district, city, self.city_of.get(district))
+                or len(place) == 3 and self.official.get(district, "").startswith(place) and place not in self.districts)
 
     def cuisine(self, value):
         if not value:
@@ -272,9 +284,9 @@ def search_restaurants(store, query="", district=None, cuisine=None, latitude=No
     if (latitude is None) != (longitude is None):
         raise FoodError("latitude 和 longitude 要一起給。")
     near = latitude is not None
-    if near and not (24.6 <= latitude <= 25.35 and 121.25 <= longitude <= 122.05):
-        raise FoodError("座標不在台北市、新北市附近。本資料只涵蓋這兩市，請確認 latitude 約 24.7–25.3、"
-                        "longitude 約 121.3–122.0。")
+    if near and not (23.95 <= latitude <= 25.35 and 120.4 <= longitude <= 122.05):
+        raise FoodError(f"座標不在涵蓋範圍附近。本資料只有{'、'.join(index.cities)}，請確認 latitude 約 24.0–25.3、"
+                        "longitude 約 120.5–122.0。")
     if near and not 50 <= radius_m <= 10_000:
         raise FoodError("radius_m 請給 50 到 10000 公尺。")
     if price is not None and price not in PRICE_TIERS:
@@ -336,7 +348,7 @@ def get_restaurant(store, restaurant_id):
         out["checked"] = {"date": info["checked"], "sources": info.get("sources", {})}
     if r.get("lat") is not None:
         out["latitude"], out["longitude"] = r["lat"], r["lng"]
-    place = f"{index.city_of.get(r.get('district'), '')}{r.get('district', '')}"
+    place = index.official.get(r.get("district"), r.get("district", ""))
     where = " ".join(filter(None, (r["name"], r.get("branch"), r.get("address") or place)))
     out["google_maps"] = "https://www.google.com/maps/search/?api=1&query=" + urllib.parse.quote(where)
     if r.get("cuisine_guessed"):
@@ -360,7 +372,7 @@ def search_food_posts(store, query="", district=None, source="all", since_days=3
     found = []
     for p in index.posts:
         city = p.get("city") or index.city_of.get(p.get("district"))
-        if (p.get("date") or "") < oldest or district and district not in (p.get("district"), city):
+        if (p.get("date") or "") < oldest or not index.in_place(district, p.get("district"), city):
             continue
         if source != "all" and (p.get("source") == "ptt") != (source == "ptt"):
             continue
@@ -372,6 +384,9 @@ def search_food_posts(store, query="", district=None, source="all", since_days=3
         if all(w in text for w in words):
             found.append(p)
     body = {"total": len(found), "posts": [_post(p, index) for p in found[:limit]]}
+    if district in ("新竹市", "新竹縣"):
+        vague = sum(p.get("city") == "新竹縣市" and not p.get("district") for p in index.posts)
+        body["note"] = f"另有 {vague} 篇標題只寫「新竹」、分不出市或縣，沒有列入；district 改用「新竹縣市」可一起找。"
     if not found:
         body["hint"] = "沒有符合的食記。只能搜尋標題、地址與來源，不含內文；試試更短的關鍵字或拿掉行政區。"
     return _envelope(store, index, **body)

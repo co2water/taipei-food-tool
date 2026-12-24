@@ -30,6 +30,9 @@ class TestData(unittest.TestCase):
             return collections.Counter(s["award"] for s in self.shops if cities.city_of(s["district"]) == city)
         self.assertEqual(count("taipei"), {"star3": 2, "star2": 9, "star1": 36, "bib": 37, "selected": 71})
         self.assertEqual(count("new_taipei"), {"bib": 18, "selected": 26})
+        self.assertEqual(count("taoyuan"), {})  # 桃園不在指南範圍
+        self.assertEqual(count("hsinchu"), {"star1": 1, "bib": 17, "selected": 36})
+        self.assertEqual(count("taichung"), {"star3": 1, "star1": 5, "bib": 23, "selected": 34})
 
     def test_entries_are_complete_and_unique(self):
         names = [s["name"] for s in self.shops]
@@ -38,10 +41,8 @@ class TestData(unittest.TestCase):
         self.assertEqual(len(refs), len(set(refs)))
         for s in self.shops:
             self.assertIn(s["award"], michelin.AWARDS)
-            city = cities.city_name(cities.city_of(s["district"]))
-            self.assertTrue(s["address"].startswith(city + s["district"]), s["name"])
-            # 歐陸菜、創新菜之類不在菜系篩選裡的可以留空，但只限新北的入選
-            self.assertTrue(s["cuisine"] or city == "新北市" and s["award"] == "selected", s["name"])
+            self.assertTrue(s["address"].startswith(cities.official(s["district"])), s["name"])
+            self.assertTrue(s["cuisine"], s["name"])
             self.assertFalse({s.get("osm")} & set(s.get("replaces", ())), s["name"])
 
     def test_positions_are_in_the_stated_district(self):
@@ -52,7 +53,7 @@ class TestData(unittest.TestCase):
         # 還沒有可靠座標的店要少，而且兩個座標要一起缺
         missing = [s["name"] for s in self.shops if s["lat"] is None or s["lng"] is None]
         self.assertEqual(missing, [s["name"] for s in self.shops if s["lat"] is None and s["lng"] is None])
-        self.assertLessEqual(len(missing), 2)
+        self.assertLessEqual(len(missing), 8)
 
     def test_checked_info_is_well_formed_and_sourced(self):
         for s in self.shops:

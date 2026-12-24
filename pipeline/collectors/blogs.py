@@ -26,7 +26,7 @@ USER_AGENT = "taipei-food-tool/0.1 (+https://github.com/co2water/taipei-food-too
 DELAY_SECONDS = 2.0
 PAGE_SIZE = 100
 MAX_PAGES = 15
-FACTS_VERSION = 3  # derive() 抽取的欄位有增減時加一，快取會重新回溯一年
+FACTS_VERSION = 4  # derive() 抽取的欄位有增減時加一，快取會重新回溯一年
 TAIPEI_TZ = timezone(timedelta(hours=8))
 CONTENT_TAG = "{http://purl.org/rss/1.0/modules/content/}encoded"
 
@@ -137,17 +137,47 @@ def _feeds(blog):
     return list(feed) if isinstance(feed, list) else [feed]
 
 
-def page_url(blog, since, page, feed=None):
+def page_url(blog, since, page, feed=None, size=PAGE_SIZE):
     if blog["type"] == "rss":
         feed = feed or _feeds(blog)[0]
         return feed if page == 1 else f"{feed}?paged={page}"
-    query = (f"per_page={PAGE_SIZE}&page={page}&after={since}T00:00:00"
+    query = (f"per_page={size}&page={page}&after={since}T00:00:00"
              "&_fields=id,date,link,title,content,categories")
     if blog.get("category"):
         category = blog["category"]
         terms = ",".join(map(str, category)) if isinstance(category, list) else category
         query += f"&categories[terms]={terms}&categories[include_children]=true"
     return f"https://{blog['host']}/wp-json/wp/v2/posts?{query}"
+
+
+def _wordpress_page(blog, since, page, get, sleep, size=PAGE_SIZE):
+    """回傳 (一頁文章, 這頁原本有幾篇)。
+
+    有的站會把廣告碼插進 JSON，壞一篇就整頁讀不了：改抓更小的頁，只跳過壞的那篇。
+    回應根本不是文章清單（防護機制的網頁）時拋 ValueError，算這個站抓取失敗。
+    """
+    payload = get(page_url(blog, since, page, size=size)).strip()
+    try:
+        posts = parse_wordpress(payload, blog)
+        return posts, len(posts)
+    except json.JSONDecodeError:
+        if not payload.startswith("["):
+            raise ValueError("REST API 回應不是 JSON") from None
+        if size == 1:
+            return [], 1
+    posts, total, smaller = [], 0, size // 10
+    for part in range(10):
+        sleep(DELAY_SECONDS)
+        try:
+            found, count = _wordpress_page(blog, since, (page - 1) * 10 + part + 1, get, sleep, smaller)
+        except urllib.error.HTTPError as err:
+            if err.code != 400:  # WordPress 超過最後一頁時回 400
+                raise
+            break
+        posts, total = posts + found, total + count
+    if not posts and size == PAGE_SIZE:
+        raise ValueError("整頁文章都無法解析")
+    return posts, total
 
 
 def fetch_posts(blog, since, get=_get, sleep=time.sleep):
@@ -162,16 +192,20 @@ def fetch_posts(blog, since, get=_get, sleep=time.sleep):
     if not all(robots_allows(robots, page_url(blog, since, 1, feed)) for feed in feeds):
         raise RobotsDisallowed(blog["host"])
     posts = {}
-    for feed in feeds:  # RSS 可有多個標籤（台北美食、新北美食），同一篇只留一次
+    for feed in feeds:  # RSS 可有多個標籤（台北美食、新北市美食），同一篇只留一次
         for page in range(1, MAX_PAGES + 1):
             sleep(DELAY_SECONDS)
-            payload = get(page_url(blog, since, page, feed))
             if blog["type"] == "rss":
-                found = parse_rss(payload, blog)
+                found = parse_rss(get(page_url(blog, since, page, feed)), blog)
                 full = bool(found) and min(p["date"] for p in found) >= since
             else:
-                found = parse_wordpress(payload, blog)
-                full = len(found) == PAGE_SIZE
+                try:
+                    found, count = _wordpress_page(blog, since, page, get, sleep)
+                except urllib.error.HTTPError as err:
+                    if err.code == 400 and page > 1:  # 上一頁剛好是最後一頁
+                        break
+                    raise
+                full = count >= PAGE_SIZE
             posts.update((p["url"], p) for p in found if p["date"] >= since)
             if not full:
                 break

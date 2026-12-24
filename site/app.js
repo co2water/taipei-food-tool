@@ -1,5 +1,5 @@
 "use strict";
-/* 大台北餐廳地圖前端：vanilla JS，無建置步驟。
+/* 台灣餐廳地圖前端：vanilla JS，無建置步驟。
    Google Places 為 BYOK：key 只存 localStorage，詳情頁即時抓取，不保存回傳資料。
    Dcard 僅外連搜尋，不蒐集內容。 */
 
@@ -7,8 +7,8 @@ const REPO = "https://github.com/co2water/taipei-food-tool";
 const SITE_TITLE = document.title;
 const PAGE = 60;
 const LATEST_PAGE = 12;
-const TAIPEI_CENTER = [25.04, 121.52];  // 台北、新北兩市的中間一帶
-const SITE_NAME = "大台北餐廳地圖";
+const CENTER = [24.65, 121.1];  // 沒有店可以顯示時的地圖中心：台北到台中的中間
+const SITE_NAME = "台灣餐廳地圖";
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) =>
@@ -35,7 +35,7 @@ const state = {
   cityOf: new Map(),  // 行政區 -> 市名，來自 meta.cities
   city: "", districts: [],  // 目前切換到的市（空字串是全部）；districts 是 [行政區, 店數]，依店數排序
 };
-/* 地區選單的值可以是市名（台北市、新北市）或行政區 */
+/* 地區選單的值可以是縣市名（台北市、新竹縣市）或行政區 */
 const placeOk = (place, district, city) => !place || place === district || place === city;
 
 const title = (r) => `${r.name}${r.branch && !r.name.includes(r.branch) ? `（${r.branch}）` : ""}`;
@@ -85,14 +85,16 @@ function distanceText(m) {
   return `${m < 9950 ? (m / 1000).toFixed(1) : num(Math.round(m / 1000))} 公里`;
 }
 const kindText = (r) => (r.cuisine || []).join("、");
-const shortAddress = (r) => r.address.replace(/^\d{3,6}\s*/, "").replace(/^(?:[台臺]北市|新北市)/, "").replace(r.district || "", "");
+const shortAddress = (r) => r.address.replace(/^\d{3,6}\s*/, "").replace(/^[\u4e00-\u9fff]{2}[市縣]/, "").replace(officialName(r.district).slice(3), "");
+/* 台中大安區 -> 台中市大安區、竹北市 -> 新竹縣竹北市 */
+const officialName = (d) => (d && ((state.meta.official_names || {})[d] || cityText(d) + d)) || "";
 const cityText = (district) => state.cityOf.get(district) || "";
 
 function prepare(r) {
   const posts = postsOf(r);
   r._posts = posts.length;
   r._latest = posts.reduce((max, p) => ((p.date || "") > max ? p.date : max), "");
-  r._text = fold([r.name, r.branch, r._city, r.district, r.address, ...(r.cuisine || []), ...(r.tags || []),
+  r._text = fold([r.name, r.branch, r._city, r.district, officialName(r.district), r.address, ...(r.cuisine || []), ...(r.tags || []),
     ...(r.michelin ? [awardOf(r) && awardOf(r).label, "米其林", ...(r.michelin.names || [])] : [])].join(" "));
   // 沒有食記的店：資料越完整越前面，連鎖店往後放
   r._info = [(r.cuisine || []).length, r.opening_hours, r.address, r.phone, r.website]
@@ -196,8 +198,8 @@ function locate() {
     setHere({ lat: coords.latitude, lng: coords.longitude });
     if ($("sort").value === sortThen) sortByNear();  // 等待時自己改了排序，就照自己選的
     applyFilters();
-    const far = metersTo({ lat: TAIPEI_CENTER[0], lng: TAIPEI_CENTER[1] }, state.here) > 50000;
-    notice(far ? "你目前不在台北、新北附近，仍依距離由近到遠排列。"
+    const nearest = state.shops.reduce((min, r) => Math.min(min, r._away), Infinity);
+    notice(nearest > 5000 ? "你附近沒有收錄的店（目前有台北、新北、桃園、新竹、台中），仍依距離由近到遠排列。"
       : `距離是直線距離${coords.accuracy > 500 ? `，這次定位的誤差約 ${distanceText(coords.accuracy)}` : ""}。本站不會收到或儲存你的位置；開啟地圖時，會向 OpenStreetMap 下載附近的圖磚。`);
   }, (err) => { fail(LOCATE_ERRORS[err.code] || LOCATE_ERRORS[2]); },
   { enableHighAccuracy: true, timeout: 12000, maximumAge: 60000 });
@@ -277,7 +279,7 @@ function ensureMap() {
     $("map-note").textContent = "地圖元件載入失敗，請檢查網路後重新整理。列表仍可正常使用。";
     return false;
   }
-  state.map = L.map("map", { preferCanvas: true }).setView(TAIPEI_CENTER, 12);
+  state.map = L.map("map", { preferCanvas: true }).setView(CENTER, 9);
   L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
     maxZoom: 19,
     attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
@@ -329,7 +331,7 @@ function renderMap() {
   // 先定位再放標記，避免先在舊範圍計算一次
   if (framed.length) {
     state.map.fitBounds(L.latLngBounds(framed), { padding: [24, 24], maxZoom: near ? 18 : 16, animate: false });
-  } else state.map.setView(TAIPEI_CENTER, 12);
+  } else state.map.setView(CENTER, 9);
   state.layer.addLayers(placed.map((r) => marker(r)
     .bindTooltip(esc([title(r), awardOf(r) && awardOf(r).label].filter(Boolean).join(" · ")))
     .on("click", () => openDetail(r.id))));
@@ -405,7 +407,7 @@ function hoursText(raw) {
     .replace(/(週.)-(週.)/g, "$1至$2").replace(/,\s*/g, "、");
 }
 const mapsUrl = (r) => `https://www.google.com/maps/search/?api=1&query=${
-  encodeURIComponent([r.name, r.branch, r.address || `${cityText(r.district)}${r.district || ""}`].filter(Boolean).join(" "))}`;
+  encodeURIComponent([r.name, r.branch, r.address || officialName(r.district)].filter(Boolean).join(" "))}`;
 
 async function fetchGoogle(r) {
   /* BYOK：用使用者自己的 key 即時抓取，不保存回傳內容。 */
@@ -449,7 +451,7 @@ function detailHtml(r) {
   const siteLabel = site.replace(/^https?:\/\/(www\.)?/i, "").replace(/\/$/, "").slice(0, 60);
   const facts = [
     info.status && ["目前狀況", `<b>${esc(info.status)}</b>${checkedNote(r, "status")}`],
-    ["地址", esc(r.address || (r.district ? `${cityText(r.district)}${r.district}（詳細地址未登錄）` : "未登錄"))
+    ["地址", esc(r.address || (r.district ? `${officialName(r.district)}（詳細地址未登錄）` : "未登錄"))
       + (typeof r.lat === "number" ? "" : '<br><span class="note">還沒有可靠的座標，所以不在地圖上。</span>')],
     ["每人費用", r.price ? `${esc(priceText(r.price).replace(/^每人 ?/, ""))}<br><span class="note">${r.price.note
       ? `${esc(r.price.note)}${r.price.amount >= 500 ? "，未含服務費" : ""}` : PRICE_BASIS[r.price.basis]}</span>${r.price.note ? checkedNote(r, "price") : ""}` : "價位未取得"],
@@ -533,7 +535,7 @@ function syncCity() {
   $("cities").querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.city === city)));
   if (city === state.city) return;
   state.city = city;
-  // 正在用鍵盤逐項選地區時不縮短選單，否則按到台北市就到不了新北市
+  // 正在用鍵盤逐項選地區時不縮短選單，否則按到台北市就到不了其他縣市
   if (!city || document.activeElement !== $("district")) fillDistricts();
   renderSide();
 }
@@ -553,7 +555,7 @@ function fillFilters() {
   [...$("michelin").options].forEach((o) => { if (o.value) o.textContent += ` ${num(total(o.value))}`; });
   if (state.meta.michelin) {
     $("michelin-source").hidden = false;
-    $("michelin-source").textContent = `米其林標註依《臺灣米其林指南 ${state.meta.michelin.year}》台北、新北名單，由公開報導整理，本站與米其林沒有合作關係。`;
+    $("michelin-source").textContent = `米其林標註依《臺灣米其林指南 ${state.meta.michelin.year}》名單，由公開報導整理，本站與米其林沒有合作關係。`;
   }
 }
 function keyStatus() {

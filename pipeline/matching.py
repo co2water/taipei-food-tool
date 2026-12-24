@@ -40,6 +40,10 @@ _PLACE_WORDS = (
     "土城", "蘆洲", "五股", "林口", "深坑", "石碇", "坪林", "三芝", "八里", "平溪", "貢寮",
     "烏來", "府中", "新埔", "江子翠", "頂溪", "南勢角", "景安", "大坪林", "七張", "環球",
     "頭前庄", "輔大", "丹鳳", "迴龍", "頂埔", "新板", "大遠百", "竹圍", "紅樹林",
+    # 桃園、新竹、台中
+    "桃園", "中壢", "平鎮", "蘆竹", "南崁", "龜山", "大園", "龍潭", "青埔", "藝文", "新竹", "竹北", "竹東", "湖口",
+    "巨城", "竹科", "台中", "臺中", "豐原", "北屯", "西屯", "南屯", "大里", "霧峰", "烏日", "沙鹿", "潭子", "大甲",
+    "逢甲", "一中", "勤美", "中友", "崇德", "公益", "文心", "漢口", "中科", "水湳", "高鐵",
 )
 _BRANCH_TAIL_RE = re.compile(
     r"^(?P<core>.{2,}?)(?P<branch>(?:%s)+(?:路|街)?[一二三四五六七]?(?:段)?(?:創始|旗艦|首)?店)$"
@@ -104,6 +108,11 @@ def leading_place(folded):
     """已 fold 的字串開頭若是地名就回傳該地名。"""
     match = _LEADING_PLACE_RE.match(folded)
     return match.group(0) if match else None
+
+
+def has_place(folded):
+    """已 fold 的字串裡有沒有地名（分店名多半帶地名，「老店」「便當店」沒有）。"""
+    return bool(_LEADING_PLACE_RE.search(folded))
 
 
 def split_branch(name):
@@ -236,7 +245,7 @@ def match_items(items, restaurants, threshold=0.85):
     回傳 (matched, review_queue)：matched 為 [(item, restaurant, score)]，
     未達門檻者進 review_queue（含最佳候選與分數供人工判斷）。
     """
-    # 以店名雙字組建索引，只比對至少共用一組的店（台北加新北兩萬多家時逐家比太慢）
+    # 以店名雙字組建索引，只比對至少共用一組的店（四萬家時逐家比太慢）
     index = {}
     for position, restaurant in enumerate(restaurants):
         for gram in _bigrams(normalize_name(restaurant.get("name", ""))):
