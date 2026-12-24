@@ -20,13 +20,13 @@ from email.utils import parsedate_to_datetime
 from html import unescape
 
 from .. import addresses, prices
-from ..extract import classify_scope
+from ..extract import OTHER_CITIES, classify_scope
 
 USER_AGENT = "taipei-food-tool/0.1 (+https://github.com/co2water/taipei-food-tool)"
 DELAY_SECONDS = 2.0
 PAGE_SIZE = 100
 MAX_PAGES = 15
-FACTS_VERSION = 4  # derive() 抽取的欄位有增減時加一，快取會重新回溯一年
+FACTS_VERSION = 5  # derive() 抽取的欄位有增減時加一，快取會重新回溯一年
 TAIPEI_TZ = timezone(timedelta(hours=8))
 CONTENT_TAG = "{http://purl.org/rss/1.0/modules/content/}encoded"
 
@@ -76,7 +76,9 @@ def robots_allows(robots_text, url, agent=USER_AGENT):
 def _plain(html):
     html = re.sub(r"<(script|style)\b.*?</\1>", " ", html or "", flags=re.S | re.I)
     html = re.sub(r"<(?:br|/p|/li|/h\d|/div|/td)\b[^>]*>", "\n", html, flags=re.I)
-    return unescape(re.sub(r"<[^>]+>", " ", html))
+    text = unescape(re.sub(r"<[^>]+>", " ", html))
+    # 「台<span>南市」：標籤把市名切成兩半，接回來才認得出地址
+    return re.sub(r"(?<=[台臺])[ \xa0]+(?=[北中南]市)|(?<=高)[ \xa0]+(?=雄市)|(?<=新)[ \xa0]+(?=北市)", "", text)
 
 
 def derive(title, url, day, body, blog, categories=()):
@@ -87,7 +89,10 @@ def derive(title, url, day, body, blog, categories=()):
     unique = {a["key"]: a for a in found}
     roundup = bool(ROUNDUP_RE.search(title)) or len(unique) >= 4
     main = None if roundup else addresses.main_address(text, found)
-    if main:
+    place = re.match(r"\s*[\[【]([^\]】]{2,4})[\]】]", title)
+    if place and place[1] in OTHER_CITIES:  # 「[南投]…」：內文的門牌是別家分店
+        main, scope = None, "outside"
+    elif main:
         scope = main["city"]
     elif addresses.labelled_outside(text):
         scope = "outside"

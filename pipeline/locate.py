@@ -8,7 +8,7 @@ from __future__ import annotations
 import re
 
 from . import addresses, matching
-from .cities import CITIES, CITY_ALT, PLACE_ALT, city_of, resolve_match
+from .cities import CITIES, CITY_ALT, PLACE_ALT, SAFE_SHORT, city_of, resolve_match
 from .extract import MARKETING_WORDS
 
 _SPLIT_RE = re.compile(r"[\s\[\]【】「」『』《》〈〉()（）|｜,，.。、!！?？~～:：;；\-–—_/／&＆+＋“”\"◆★♡》《]+")
@@ -20,6 +20,8 @@ SAME_PLACE_M = matching.SAME_PLACE_M
 _NOT_NAMES = {matching.fold(w) for w in MARKETING_WORDS + (
     "古早味", "預約制", "老麵店", "無菜單", "鴨血豆腐", "臭豆腐", "銅板美食", "下午茶", "宵夜", "手工",
     "隱藏版", "老字號", "必比登", "米其林", "高cp值", "家常菜", "好滋味", "好味道")}
+_AREA_RE = re.compile("(?:夜市|市場|商圈|美食街|老街)$")  # 標題提到夜市多半是在講位置，不是在寫夜市
+_CHAIN_SHOPS = 4  # 全部資料裡同名達到這個數目，就當成連鎖店
 _SEP = r"[\s\-—–。．.・|｜/／]"
 _DISTRICT_IN_TITLE_RE = re.compile(rf"(?P<city>{CITY_ALT}){_SEP}*(?:{PLACE_ALT})(?P<sep>{_SEP}|$)?")
 
@@ -59,15 +61,23 @@ def _segments(title):
     return segments
 
 
+def _first_district(title, city):
+    """標題裡最早提到的、屬於這個市的行政區（只看不易誤會的短稱）。"""
+    found = [(title.find(short), district) for short, district in SAFE_SHORT.items()
+             if city_of(district) == city and short in (title or "")]
+    return min(found)[1] if found else None
+
+
 class Locator:
     def __init__(self, restaurants):
         self.by_phone, self.by_street, self.by_gram = {}, {}, {}
-        self.cores = {}
+        self.cores, self.same_name = {}, {}
         for r in restaurants:
             core = _core(r.get("name"))
-            if len(core) < 2 or matching.is_generic(core):
+            if len(core) < 2 or matching.is_generic(core) or _AREA_RE.search(core):
                 continue
             self.cores[id(r)] = core
+            self.same_name[core] = self.same_name.get(core, 0) + 1
             for phone in addresses.find_phones(r.get("phone")):
                 self.by_phone.setdefault(phone, []).append(r)
             street = addresses.street_key(r.get("address"))
@@ -137,7 +147,13 @@ class Locator:
             ours, theirs = addresses.street_key(named[0].get("address")), addresses.street_key(item.get("address"))
             if ours and theirs and ours != theirs:
                 return None, 0.0, "address_mismatch"
+            # 連鎖店在同一區常不只一家，地圖上那家又沒有門牌或分店名可以核對
+            if theirs and not ours and not named[0].get("branch") and self.same_name[self.cores[id(named[0])]] >= _CHAIN_SHOPS:
+                return None, 0.0, "chain_unconfirmed"
             return named[0], 0.95, "name_district"
+        mentioned = _first_district(item.get("title"), city_of(named[0].get("district")))
+        if mentioned and mentioned != named[0].get("district"):  # 「楠梓也能吃到…」是另一家分店
+            return None, 0.0, "district_mismatch"
         if len(self.cores[id(named[0])]) >= 4 and not branches and not named[0].get("chain"):
             return named[0], 0.93, "unique_name"
         return None, 0.0, "insufficient_evidence"

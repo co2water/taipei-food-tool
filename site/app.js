@@ -7,7 +7,7 @@ const REPO = "https://github.com/co2water/taipei-food-tool";
 const SITE_TITLE = document.title;
 const PAGE = 60;
 const LATEST_PAGE = 12;
-const CENTER = [24.65, 121.1];  // 沒有店可以顯示時的地圖中心：台北到台中的中間
+const CENTER = [23.8, 120.9];  // 沒有店可以顯示時的地圖中心：台北到高雄的中間
 const SITE_NAME = "台灣餐廳地圖";
 
 const $ = (id) => document.getElementById(id);
@@ -199,7 +199,7 @@ function locate() {
     if ($("sort").value === sortThen) sortByNear();  // 等待時自己改了排序，就照自己選的
     applyFilters();
     const nearest = state.shops.reduce((min, r) => Math.min(min, r._away), Infinity);
-    notice(nearest > 5000 ? "你附近沒有收錄的店（目前有台北、新北、桃園、新竹、台中），仍依距離由近到遠排列。"
+    notice(nearest > 5000 ? "你附近沒有收錄的店（目前有台北、新北、桃園、新竹、台中、台南、高雄），仍依距離由近到遠排列。"
       : `距離是直線距離${coords.accuracy > 500 ? `，這次定位的誤差約 ${distanceText(coords.accuracy)}` : ""}。本站不會收到或儲存你的位置；開啟地圖時，會向 OpenStreetMap 下載附近的圖磚。`);
   }, (err) => { fail(LOCATE_ERRORS[err.code] || LOCATE_ERRORS[2]); },
   { enableHighAccuracy: true, timeout: 12000, maximumAge: 60000 });

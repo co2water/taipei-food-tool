@@ -200,7 +200,7 @@ class TestCities(unittest.TestCase):
         found = core.search_restaurants(self.store, latitude=25.17, longitude=121.44, radius_m=500)
         self.assertEqual([r["id"] for r in found["restaurants"]], ["node-3"])
         with self.assertRaises(core.FoodError):
-            core.search_restaurants(self.store, latitude=23.0, longitude=120.2)  # 台南
+            core.search_restaurants(self.store, latitude=22.0, longitude=120.74)  # 恆春
         with self.assertRaises(core.FoodError) as err:
             core.search_restaurants(self.store, district="基隆")
         self.assertIn("新北市", str(err.exception))
@@ -210,9 +210,9 @@ class TestSameNamedDistricts(unittest.TestCase):
     """0.7 起台中也有大安區，新竹、台中都有東區；新竹市與新竹縣合成一區。"""
 
     def setUp(self):
-        shops = [("大安區", 1), ("台中大安區", 2), ("台中東區", 3), ("新竹東區", 4), ("竹北市", 5)]
+        shops = [("大安區", 1), ("台中大安區", 2), ("台中東區", 3), ("新竹東區", 4), ("竹北市", 5), ("前鎮區", 6)]
         self.index = core.Index({
-            "meta": {"cities": {"台北市": ["大安區"], "新竹縣市": ["新竹東區", "竹北市"], "台中市": ["台中大安區", "台中東區"]},
+            "meta": {"cities": {"台北市": ["大安區"], "新竹縣市": ["新竹東區", "竹北市"], "台中市": ["台中大安區", "台中東區"], "高雄市": ["前鎮區", "永安區"]},
                      "official_names": {"台中大安區": "台中市大安區", "台中東區": "台中市東區",
                                         "新竹東區": "新竹市東區", "竹北市": "新竹縣竹北市"}},
             "restaurants": [{"id": str(n), "name": "某店", "district": d} for d, n in shops], "latest_posts": []})
@@ -223,7 +223,7 @@ class TestSameNamedDistricts(unittest.TestCase):
 
     def test_names(self):
         for value, ids in (("大安", ["1"]), ("大安區", ["1"]), ("台北市大安區", ["1"]), ("臺中市大安區", ["2"]),
-                           ("台中大安", ["2"]), ("台中東區", ["3"]), ("新竹市東區", ["4"]), ("竹北", ["5"]),
+                           ("台中大安", ["2"]), ("台中東區", ["3"]), ("新竹市東區", ["4"]), ("竹北", ["5"]), ("高雄前鎮", ["6"]), ("前鎮區", ["6"]), ("永安區", []),
                            ("台中", ["2", "3"]), ("新竹", ["4", "5"]), ("新竹市", ["4"]), ("新竹縣", ["5"])):
             self.assertEqual(self.ids(value), ids, value)
 

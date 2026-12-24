@@ -55,6 +55,8 @@ class TestAddresses(unittest.TestCase):
     def test_phones(self):
         self.assertEqual(addresses.find_phones("02-2345-6789 / (02)23456789 / +886 2 2345 6789"), ["23456789"])
         self.assertEqual(addresses.find_phones("手機 0912-345-678"), [])
+        self.assertEqual(addresses.find_phones("06-222-3344、07 5583777"), ["6-2223344", "7-5583777"])
+        self.assertEqual(addresses.find_phones("2026-06 100 2025"), [])  # 日期不是電話
 
 
 class TestDerive(unittest.TestCase):
@@ -75,6 +77,14 @@ class TestDerive(unittest.TestCase):
         self.assertEqual((p["scope"], p["district"], p["phone"]), ("taichung", "台中北區", "4-22334455"))
         p = self.derive("某店", "地址：新竹縣竹北市光明六路東一段12號，電話：03-5551234")
         self.assertEqual((p["scope"], p["district"], p["phone"]), ("hsinchu", "竹北市", "3-5551234"))
+        p = self.derive("某店", "地址：台南市南區同安里興南街36號，電話：06-296-0764")
+        self.assertEqual((p["scope"], p["district"], p["phone"]), ("tainan", "台南南區", "6-2960764"))
+        p = self.derive("某店", "地址：813高雄市左營區立文路96號 電話 (07)558-3777")
+        self.assertEqual((p["scope"], p["district"], p["phone"]), ("kaohsiung", "左營區", "7-5583777"))
+        p = self.derive("某店", "<p>地址：台<span>南市永康區</span>中華路1號</p>")  # 標籤切開市名
+        self.assertEqual((p["scope"], p.get("address")), ("tainan", "台南市永康區中華路1號"))
+        p = self.derive("[南投]某某甕缸雞", "台南市安平區建平十七街3號")  # 內文只寫了別家分店的門牌
+        self.assertEqual((p["scope"], p.get("address")), ("outside", None))
         # 市名和區對不上的寫法不當成門牌
         self.assertNotIn("address", self.derive("某店", "地址：台北市板橋區文化路一段1號"))
         p = self.derive("【台北美食】大安區懶人包", "地址：台北市大安區金華街1號")
@@ -204,6 +214,21 @@ class TestLocator(unittest.TestCase):
     def find(self, shops, title, **item):
         r, _score, rule = locate.Locator(shops).find({"title": title, **item})
         return (r and r["osm_id"]), rule
+
+    def test_night_market_is_not_a_shop(self):
+        shops = [shop("光華夜市", 1, district="前鎮區")]
+        self.assertEqual(self.find(shops, "【高雄】富華麵館之家。光華夜市美食推薦", district="前鎮區")[1], "name_not_found")
+
+    def test_chain_without_address(self):
+        far = [shop("茶湯會", n, lat=22.6 + n / 50, district=d) for n, d in enumerate(("苓雅區", "三民區", "左營區", "大安區"), 1)]
+        title = "【茶湯會】高雄青年一店質感大升級"
+        self.assertEqual(self.find(far, title, district="苓雅區", address="高雄市苓雅區青年一路1號")[1], "chain_unconfirmed")
+        self.assertEqual(self.find(far[:1], title, district="苓雅區", address="高雄市苓雅區青年一路1號")[1], "name_district")
+
+    def test_title_names_another_district(self):
+        shops = [shop("鋒勝豚王豬排亭", 1, district="苓雅區")]
+        self.assertEqual(self.find(shops, "楠梓也能吃到 鋒勝豚王豬排亭，苓雅區最強豬排", scope="kaohsiung")[1], "district_mismatch")
+        self.assertEqual(self.find(shops, "鋒勝豚王豬排亭，苓雅區最強豬排", scope="kaohsiung")[1], "unique_name")
 
     def test_address_or_phone_with_name(self):
         shops = [shop("小店", 1, **{"addr:full": "台北市大安區金華街1號", "phone": "+886 2 2345 6789"})]

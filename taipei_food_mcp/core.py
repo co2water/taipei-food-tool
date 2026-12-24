@@ -165,12 +165,13 @@ class Index:
             return folded  # 只要新竹市或新竹縣
         if re.fullmatch(r"..縣", folded) and any(city[:2] == folded[:2] for city in self.cities):
             return next(city for city in self.cities if city[:2] == folded[:2])  # 升格前的「桃園縣」
-        folded = re.sub(r"(?<=..)[區市鎮鄉]$", "", folded)
-        for name in self.districts:  # 完整寫法優先；沒寫市名的「大安區」是台北的
-            full = self.official.get(name, name)
-            short = full[:2] + full[3:]
-            if folded in (name[:-1], full[:-1], short[:-1]):
-                return name
+        # 完整寫法優先；沒寫市名的「大安區」是台北的。先照原樣找：「高雄前鎮」的鎮不是後綴
+        for text in (folded, re.sub(r"(?<=..)[區市鎮鄉]$", "", folded)):
+            for name in {**self.official, **self.districts}:  # 沒有店的區（永安區）也認得
+                full = self.official.get(name, name)
+                short = full[:2] + full[3:]
+                if text in (name[:-1], full[:-1], short[:-1]):
+                    return name
         similar = [n for n in sorted(self.districts) if folded in n or len(self.districts) < 20]
         raise FoodError(f"沒有「{value}」這個行政區。可用整個縣市：{'、'.join(self.cities)}；"
                         + (f"或{'、'.join(similar)}" if similar else "行政區清單見 list_options"))
@@ -284,9 +285,9 @@ def search_restaurants(store, query="", district=None, cuisine=None, latitude=No
     if (latitude is None) != (longitude is None):
         raise FoodError("latitude 和 longitude 要一起給。")
     near = latitude is not None
-    if near and not (23.95 <= latitude <= 25.35 and 120.4 <= longitude <= 122.05):
-        raise FoodError(f"座標不在涵蓋範圍附近。本資料只有{'、'.join(index.cities)}，請確認 latitude 約 24.0–25.3、"
-                        "longitude 約 120.5–122.0。")
+    if near and not (22.4 <= latitude <= 25.35 and 120.0 <= longitude <= 122.05):
+        raise FoodError(f"座標不在涵蓋範圍附近。本資料只有{'、'.join(index.cities)}，請確認 latitude 約 22.4–25.3、"
+                        "longitude 約 120.0–122.0。")
     if near and not 50 <= radius_m <= 10_000:
         raise FoodError("radius_m 請給 50 到 10000 公尺。")
     if price is not None and price not in PRICE_TIERS:

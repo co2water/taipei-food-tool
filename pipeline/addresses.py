@@ -21,10 +21,10 @@ _ADDRESS_RE = re.compile(
 _LABEL_RE = re.compile(r"(?:地址|店址|地點|位置|Address|Add)\s*[:：︰｜|】\]]?\s*", re.I)
 _OTHER_CITY_RE = re.compile(
     r"\d{0,6}\s*(?:基隆市|苗栗縣|彰化縣|南投縣|雲林縣|嘉義[市縣]|"
-    r"[台臺]南市|高雄市|屏東縣|宜蘭縣|花蓮縣|[台臺]東縣|澎湖縣|金門縣|連江縣)")
-# 02、04 是 8 碼，03 是 7 碼
-_PHONE_RE = re.compile(r"(?<!\d)(?:\+?886[\s\-]*|\(?0\)?)\(?(?:([24])\)?[\s\-)]*(\d{4})[\s\-]*(\d{4})|"
-                       r"(3)\)?[\s\-)]*(\d{3})[\s\-]*(\d{4}))(?!\d)")
+    r"屏東縣|宜蘭縣|花蓮縣|[台臺]東縣|澎湖縣|金門縣|連江縣)")
+# 02、04 是 8 碼，03、06、07 是 7 碼
+_PHONE_RE = re.compile(r"(?<!\d)(?<!\d[-/])(?:\+?886[\s\-]*|\(?0\)?)\(?(?:([24])\)?[\s\-)]*(\d{4})[\s\-]*(\d{4})|"
+                       r"([367])\)?[\s\-)]*(\d{3})[\s\-]*(\d{4}))(?!\d)")
 
 
 def _number(text):
@@ -89,9 +89,9 @@ def labelled_outside(text):
 
 
 def find_phones(text):
-    """文中的市話，不重複。02 只留後 8 碼，其餘加區碼（「4-22334455」「3-5551234」）。"""
+    """文中的市話，不重複。02 只留後 8 碼，其餘加區碼（「4-22334455」「6-2223344」）。"""
     text = unicodedata.normalize("NFKC", text or "")
     found = []
-    for area, a, b, three, c, d in _PHONE_RE.findall(text):
-        found.append(a + b if area == "2" else f"{area}-{a}{b}" if area else f"{three}-{c}{d}")
+    for area, a, b, short, c, d in _PHONE_RE.findall(text):
+        found.append(a + b if area == "2" else f"{area}-{a}{b}" if area else f"{short}-{c}{d}")
     return list(dict.fromkeys(found))

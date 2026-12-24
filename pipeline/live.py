@@ -8,9 +8,11 @@
 """
 from __future__ import annotations
 
+import http.client
 import json
 import sys
 import xml.etree.ElementTree as ET
+import zlib
 import urllib.error
 from datetime import date, timedelta
 from pathlib import Path
@@ -21,12 +23,14 @@ from .extract import classify_scope
 
 OSM_MAX_AGE_DAYS = 7
 # 遠低於此視為回應不完整（2026-12 實測的一半左右）
-OSM_MIN_POIS = {"臺北市": 5000, "新北市": 3500, "桃園市": 1900, "新竹市": 500, "新竹縣": 450, "臺中市": 3500}
+OSM_MIN_POIS = {"臺北市": 5000, "新北市": 3500, "桃園市": 1900, "新竹市": 500, "新竹縣": 450, "臺中市": 3500,
+                "臺南市": 1600, "高雄市": 1500}
 # PTT 標題多半寫「新北板橋」，但也有只寫「三重」「竹北」的，大區各搜一次
 PTT_QUERIES = ("台北", "新北", "板橋", "三重", "中和", "永和", "新莊", "新店", "土城", "蘆洲",
-               "汐止", "淡水", "林口", "樹林", "桃園", "中壢", "新竹", "竹北", "台中")
+               "汐止", "淡水", "林口", "樹林", "桃園", "中壢", "新竹", "竹北", "台中", "台南", "高雄")
 PTT_MAX_PAGES = 20
 PTT_KEEP_DAYS = 365
+FETCH_ERRORS = (OSError, ValueError, http.client.HTTPException, EOFError, zlib.error)  # 斷線、逾時、內容不完整
 BLOG_OVERLAP_DAYS = 3  # 增量抓取往回重疊幾天，接住晚發布或改期的文章
 BLOGS_PATH = Path(__file__).resolve().parent.parent / "data" / "blogs.json"
 
@@ -60,7 +64,7 @@ def collect_osm(cache_dir, today=None, fetch=osm.fetch_city_restaurants, city="t
             if len(found) < OSM_MIN_POIS[name]:
                 raise ValueError(f"{name}只取得 {len(found)} 家，回應可能不完整")
             pois += found
-    except (OSError, ValueError) as err:
+    except FETCH_ERRORS as err:
         if not cached:
             raise
         print(f"OSM 抓取失敗（{err}），沿用 {cached['fetched_at']} 的資料", file=sys.stderr)
@@ -79,7 +83,7 @@ def collect_osm_all(cache_dir, today=None, fetch=osm.fetch_city_restaurants):
     for city in CITIES:
         try:
             found, fetched_at = collect_osm(cache_dir, today=today, fetch=fetch, city=city)
-        except (OSError, ValueError) as err:
+        except FETCH_ERRORS as err:
             print(f"{CITIES[city]['name']} OSM 沒有任何資料（{err}），這次先略過", file=sys.stderr)
             error = err
             continue
@@ -116,7 +120,7 @@ def collect_ptt(cache_dir, today=None, fetch=ptt.fetch_board_search,
             if complete and known:
                 break
         fetched_at = today.isoformat()
-    except (OSError, ValueError) as err:
+    except FETCH_ERRORS as err:
         print(f"PTT 抓取失敗（{err}），沿用 {cached['fetched_at'] or '空'} 的資料", file=sys.stderr)
     kept = sorted((p for p in posts.values() if (p["date"] or "") >= oldest),
                   key=lambda p: p["date"], reverse=True)
@@ -160,7 +164,7 @@ def collect_blogs(cache_dir, today=None, config=BLOGS_PATH, fetch=blogs.fetch_po
         except blogs.RobotsDisallowed:
             print(f"{blog['host']} 的 robots.txt 已不允許抓取，停用並移除其文章", file=sys.stderr)
             posts, fetched_at = {}, None
-        except (OSError, ValueError, KeyError, TypeError, ET.ParseError) as err:
+        except (*FETCH_ERRORS, KeyError, TypeError, ET.ParseError) as err:
             print(f"{blog['host']} 抓取失敗（{type(err).__name__}: {str(err)[:80]}），"
                   f"沿用 {fetched_at or '空'} 的資料", file=sys.stderr)
         kept = sorted((p for p in posts.values() if p["date"] >= oldest),

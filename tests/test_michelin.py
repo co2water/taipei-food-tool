@@ -33,6 +33,8 @@ class TestData(unittest.TestCase):
         self.assertEqual(count("taoyuan"), {})  # 桃園不在指南範圍
         self.assertEqual(count("hsinchu"), {"star1": 1, "bib": 17, "selected": 36})
         self.assertEqual(count("taichung"), {"star3": 1, "star1": 5, "bib": 23, "selected": 34})
+        self.assertEqual(count("tainan"), {"star1": 1, "bib": 30, "selected": 30})
+        self.assertEqual(count("kaohsiung"), {"star1": 6, "bib": 21, "selected": 29})
 
     def test_entries_are_complete_and_unique(self):
         names = [s["name"] for s in self.shops]

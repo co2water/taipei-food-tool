@@ -1,8 +1,10 @@
 """真實建置路徑：快取與失敗沿用、行政區、精簡輸出、大量資料下的配對規則。全部離線。"""
+import http.client
 import json
 import tempfile
 import unittest
 import urllib.error
+import zlib
 from datetime import date
 from pathlib import Path
 
@@ -42,6 +44,12 @@ class TestDistricts(unittest.TestCase):
         self.assertEqual(locator.locate(24.1510, 120.6636), "台中西區")  # 勤美
         self.assertEqual(locator.locate(24.3480, 120.5870), "台中大安區")
         self.assertIsNone(locator.locate(24.5600, 120.8200))            # 苗栗
+        self.assertEqual(locator.locate(22.9971, 120.2025), "中西區")   # 赤崁樓
+        self.assertEqual(locator.locate(22.9971, 120.2126), "台南東區")  # 台南車站東側
+        self.assertEqual(locator.locate(22.6874, 120.3075), "左營區")   # 左營高鐵站
+        self.assertEqual(locator.locate(22.6266, 120.2816), "鹽埕區")   # 駁二一帶
+        self.assertIsNone(locator.locate(23.4791, 120.4411))            # 嘉義車站
+        self.assertIsNone(locator.locate(22.6690, 120.4860))            # 屏東車站
         self.assertIsNone(locator.locate(None, None))
 
 
@@ -141,8 +149,19 @@ class TestOsmCache(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmp:
             pois, day = live.collect_osm_all(tmp, today=TODAY, fetch=fetch)
-            self.assertEqual({p["name"] for p in pois}, {"臺北市", "新北市", "桃園市", "新竹市", "新竹縣", "臺中市"})
+            self.assertEqual({p["name"] for p in pois}, {"臺北市", "新北市", "桃園市", "新竹市", "新竹縣", "臺中市", "臺南市", "高雄市"})
             self.assertEqual(day, TODAY.isoformat())
+
+    def test_cut_off_response_keeps_old_data(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            good = [{"name": "甲"}] * live.OSM_MIN_POIS["臺南市"]
+            live.collect_osm(tmp, today=TODAY, fetch=lambda name: good, city="tainan")
+
+            for error in (http.client.IncompleteRead(b"["), EOFError(), zlib.error()):
+                def cut(name):
+                    raise error
+                pois, day = live.collect_osm(tmp, today=date(2026, 12, 30), fetch=cut, city="tainan")
+                self.assertEqual((len(pois), day), (len(good), TODAY.isoformat()))
 
 
 class TestPttQueries(unittest.TestCase):

@@ -30,6 +30,12 @@ class TestSimilarityAndConfidence(unittest.TestCase):
         self.assertTrue(90 < dist < 130)
         self.assertIsNone(matching.haversine_m(None, 121.5, 25.0, 121.5))
 
+    def test_southern_place_words(self):
+        self.assertEqual(matching.split_branch("某某拉麵左營店")[0], "某某拉麵")
+        self.assertNotIn("義大", matching.split_branch("米蘭諾義大利店")[1] or "")
+        for name in ("安平豆花", "三多", "安平小館"):  # 地名開頭但有辨識力，要能歸戶
+            self.assertIsNone(matching._FOLDED_GENERIC_RE.fullmatch(matching.normalize_name(name)), name)
+
     def test_branch_mismatch_penalized(self):
         restaurant = {"id": "a", "name": "島語自助餐廳", "branch": "台北漢來店", "district": "南港區"}
         same = {"restaurant_name": "島語自助餐廳", "branch": "台北漢來店", "district": "南港區"}

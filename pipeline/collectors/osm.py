@@ -6,11 +6,13 @@ OSM 資料採 ODbL 授權，使用時須標註來源（見 docs/DATA_POLICY.md�
 from __future__ import annotations
 
 import gzip
+import http.client
 import json
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import zlib
 
 OVERPASS_URL = "https://overpass-api.de/api/interpreter"
 USER_AGENT = "taipei-food-tool/0.1 (+https://github.com/co2water/taipei-food-tool)"
@@ -142,7 +144,7 @@ def fetch_city_restaurants(city="臺北市", timeout=240, attempts=5, first_wait
             if payload.get("remark"):  # 查詢中途逾時仍回 200，資料不完整
                 raise ValueError(f"Overpass 回應不完整：{payload['remark'][:120]}")
             return parse_overpass_response(payload)
-        except (OSError, ValueError) as err:
+        except (OSError, ValueError, http.client.HTTPException, EOFError, zlib.error) as err:  # 含傳到一半斷線
             if attempt == attempts - 1:
                 raise
             wait = first_wait * 2 ** attempt
