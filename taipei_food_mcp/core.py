@@ -165,6 +165,8 @@ class Index:
             return folded  # 只要新竹市或新竹縣
         if re.fullmatch(r"..縣", folded) and any(city[:2] == folded[:2] for city in self.cities):
             return next(city for city in self.cities if city[:2] == folded[:2])  # 升格前的「桃園縣」
+        if folded in self.official:  # 「大同鄉」在宜蘭，不是台北大同區
+            return folded
         # 完整寫法優先；沒寫市名的「大安區」是台北的。先照原樣找：「高雄前鎮」的鎮不是後綴
         for text in (folded, re.sub(r"(?<=..)[區市鎮鄉]$", "", folded)):
             for name in {**self.official, **self.districts}:  # 沒有店的區（永安區）也認得

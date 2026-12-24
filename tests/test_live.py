@@ -43,6 +43,9 @@ class TestDistricts(unittest.TestCase):
         self.assertEqual(locator.locate(24.8390, 121.0040), "竹北市")   # 竹北車站
         self.assertEqual(locator.locate(24.1510, 120.6636), "台中西區")  # 勤美
         self.assertEqual(locator.locate(24.3480, 120.5870), "台中大安區")
+        self.assertEqual(locator.locate(24.7547, 121.7582), "宜蘭市")   # 宜蘭車站
+        self.assertEqual(locator.locate(23.9930, 121.6014), "花蓮市")   # 花蓮車站
+        self.assertEqual(locator.locate(24.5300, 121.5000), "大同鄉")
         self.assertIsNone(locator.locate(24.5600, 120.8200))            # 苗栗
         self.assertEqual(locator.locate(22.9971, 120.2025), "中西區")   # 赤崁樓
         self.assertEqual(locator.locate(22.9971, 120.2126), "台南東區")  # 台南車站東側
@@ -149,7 +152,7 @@ class TestOsmCache(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmp:
             pois, day = live.collect_osm_all(tmp, today=TODAY, fetch=fetch)
-            self.assertEqual({p["name"] for p in pois}, {"臺北市", "新北市", "桃園市", "新竹市", "新竹縣", "臺中市", "臺南市", "高雄市"})
+            self.assertEqual({p["name"] for p in pois}, {"臺北市", "新北市", "桃園市", "新竹市", "新竹縣", "臺中市", "臺南市", "高雄市", "宜蘭縣", "花蓮縣"})
             self.assertEqual(day, TODAY.isoformat())
 
     def test_cut_off_response_keeps_old_data(self):

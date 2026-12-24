@@ -1,3 +1,3 @@
 """MCP server for the Taipei restaurant map: https://co2water.github.io/taipei-food-tool/"""
 
-__version__ = "0.8.0"
+__version__ = "0.9.0"

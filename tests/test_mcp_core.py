@@ -227,6 +227,13 @@ class TestSameNamedDistricts(unittest.TestCase):
                            ("台中", ["2", "3"]), ("新竹", ["4", "5"]), ("新竹市", ["4"]), ("新竹縣", ["5"])):
             self.assertEqual(self.ids(value), ids, value)
 
+    def test_same_short_name_different_suffix(self):
+        index = core.Index({"meta": {"cities": {"台北市": ["大同區"], "宜蘭縣": ["大同鄉", "宜蘭市"]}}, "latest_posts": [],
+                            "restaurants": [{"id": str(n), "name": "某店", "district": d} for n, d in enumerate(("大同區", "大同鄉", "宜蘭市"))]})
+        for value, place in (("大同鄉", "大同鄉"), ("大同區", "大同區"), ("大同", "大同區"), ("宜蘭大同", "大同鄉"),
+                             ("宜蘭縣大同鄉", "大同鄉"), ("宜蘭", "宜蘭縣"), ("宜蘭市", "宜蘭市")):
+            self.assertEqual(index.district(value), place, value)
+
     def test_ambiguous_name_lists_choices(self):
         with self.assertRaises(core.FoodError) as err:
             self.index.district("東區")

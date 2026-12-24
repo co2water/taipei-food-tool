@@ -20,13 +20,15 @@ from email.utils import parsedate_to_datetime
 from html import unescape
 
 from .. import addresses, prices
+from ..cities import city_of
 from ..extract import OTHER_CITIES, classify_scope
 
 USER_AGENT = "taipei-food-tool/0.1 (+https://github.com/co2water/taipei-food-tool)"
 DELAY_SECONDS = 2.0
+MAX_DELAY_SECONDS = 60
 PAGE_SIZE = 100
 MAX_PAGES = 15
-FACTS_VERSION = 5  # derive() 抽取的欄位有增減時加一，快取會重新回溯一年
+FACTS_VERSION = 6  # derive() 抽取的欄位有增減時加一，快取會重新回溯一年
 TAIPEI_TZ = timezone(timedelta(hours=8))
 CONTENT_TAG = "{http://purl.org/rss/1.0/modules/content/}encoded"
 
@@ -89,13 +91,16 @@ def derive(title, url, day, body, blog, categories=()):
     unique = {a["key"]: a for a in found}
     roundup = bool(ROUNDUP_RE.search(title)) or len(unique) >= 4
     main = None if roundup else addresses.main_address(text, found)
+    area = None if roundup or main else addresses.labelled_place(text)
     place = re.match(r"\s*[\[【]([^\]】]{2,4})[\]】]", title)
     if place and place[1] in OTHER_CITIES:  # 「[南投]…」：內文的門牌是別家分店
-        main, scope = None, "outside"
+        main, area, scope = None, None, "outside"
     elif main:
         scope = main["city"]
     elif addresses.labelled_outside(text):
-        scope = "outside"
+        area, scope = None, "outside"
+    elif area:
+        scope = city_of(area)
     else:
         scope = classify_scope(title, "")
     post = {
@@ -108,6 +113,8 @@ def derive(title, url, day, body, blog, categories=()):
         post["roundup"] = True
     if main:
         post["address"], post["district"] = main["text"], main["district"]
+    elif area:
+        post["district"] = area
     if not roundup:
         phones = addresses.find_phones(text)
         if len(phones) == 1:  # 多個電話時分不出哪一個是這家店的
@@ -155,6 +162,19 @@ def page_url(blog, since, page, feed=None, size=PAGE_SIZE):
     return f"https://{blog['host']}/wp-json/wp/v2/posts?{query}"
 
 
+def crawl_delay(robots_text, agent=USER_AGENT):
+    """兩次請求之間要等幾秒：robots.txt 要求的 Crawl-delay 比我們的間隔長時照它的。"""
+    parser = urllib.robotparser.RobotFileParser()
+    parser.modified()
+    # 標準函式庫只認整數秒，小數往上進
+    parser.parse(re.sub(r"(?im)^(\s*crawl-delay\s*:\s*)(\d+)\.\d+", lambda m: m[1] + str(int(m[2]) + 1),
+                        robots_text).splitlines())
+    seconds = max(DELAY_SECONDS, float(parser.crawl_delay(agent) or 0))
+    if seconds > MAX_DELAY_SECONDS:
+        raise ValueError(f"robots.txt 要求每次間隔 {seconds:.0f} 秒，每日更新等不了")
+    return seconds
+
+
 def _wordpress_page(blog, since, page, get, sleep, size=PAGE_SIZE):
     """回傳 (一頁文章, 這頁原本有幾篇)。
 
@@ -166,7 +186,8 @@ def _wordpress_page(blog, since, page, get, sleep, size=PAGE_SIZE):
         posts = parse_wordpress(payload, blog)
         return posts, len(posts)
     except json.JSONDecodeError:
-        if not payload.startswith("["):
+        # 有的主機一次產生 100 篇會記憶體不足、回傳空白，改抓小頁就正常
+        if not payload.startswith("[") and (payload or size < PAGE_SIZE):
             raise ValueError("REST API 回應不是 JSON") from None
         if size == 1:
             return [], 1
@@ -196,16 +217,20 @@ def fetch_posts(blog, since, get=_get, sleep=time.sleep):
     feeds = _feeds(blog) if blog["type"] == "rss" else [None]
     if not all(robots_allows(robots, page_url(blog, since, 1, feed)) for feed in feeds):
         raise RobotsDisallowed(blog["host"])
+    pause = crawl_delay(robots)
+
+    def wait(_seconds):
+        sleep(pause)
     posts = {}
     for feed in feeds:  # RSS 可有多個標籤（台北美食、新北市美食），同一篇只留一次
         for page in range(1, MAX_PAGES + 1):
-            sleep(DELAY_SECONDS)
+            wait(pause)
             if blog["type"] == "rss":
                 found = parse_rss(get(page_url(blog, since, page, feed)), blog)
                 full = bool(found) and min(p["date"] for p in found) >= since
             else:
                 try:
-                    found, count = _wordpress_page(blog, since, page, get, sleep)
+                    found, count = _wordpress_page(blog, since, page, get, wait)
                 except urllib.error.HTTPError as err:
                     if err.code == 400 and page > 1:  # 上一頁剛好是最後一頁
                         break

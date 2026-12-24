@@ -56,6 +56,8 @@ class TestAddresses(unittest.TestCase):
         self.assertEqual(addresses.find_phones("02-2345-6789 / (02)23456789 / +886 2 2345 6789"), ["23456789"])
         self.assertEqual(addresses.find_phones("手機 0912-345-678"), [])
         self.assertEqual(addresses.find_phones("06-222-3344、07 5583777"), ["6-2223344", "7-5583777"])
+        self.assertEqual(addresses.find_phones("03-936-1234、(039)361-234、038-333-555、(03)8333555"), ["3-9361234", "3-8333555"])
+        self.assertEqual(addresses.find_phones("+886 38 359 819、+886 3 936 1234"), ["3-8359819", "3-9361234"])
         self.assertEqual(addresses.find_phones("2026-06 100 2025"), [])  # 日期不是電話
 
 
@@ -72,7 +74,7 @@ class TestDerive(unittest.TestCase):
     def test_outside_and_roundup(self):
         p = self.derive("板橋好店", "地址：新北市板橋區文化路一段1號")
         self.assertEqual((p["scope"], p["district"]), ("new_taipei", "板橋區"))
-        self.assertEqual(self.derive("宜蘭好店", "地址：宜蘭縣羅東鎮中正路1號")["scope"], "outside")
+        self.assertEqual(self.derive("台東好店", "地址：台東縣台東市中正路1號")["scope"], "outside")
         p = self.derive("某店", "地址：404台中市北區學士路1號 電話 (04)2233-4455")
         self.assertEqual((p["scope"], p["district"], p["phone"]), ("taichung", "台中北區", "4-22334455"))
         p = self.derive("某店", "地址：新竹縣竹北市光明六路東一段12號，電話：03-5551234")
@@ -83,6 +85,17 @@ class TestDerive(unittest.TestCase):
         self.assertEqual((p["scope"], p["district"], p["phone"]), ("kaohsiung", "左營區", "7-5583777"))
         p = self.derive("某店", "<p>地址：台<span>南市永康區</span>中華路1號</p>")  # 標籤切開市名
         self.assertEqual((p["scope"], p.get("address")), ("tainan", "台南市永康區中華路1號"))
+        for text, scope, district, address in (
+                ("地址：宜蘭縣羅東鎮中正北路179號", "yilan", "羅東鎮", "宜蘭縣羅東鎮中正北路179號"),
+                ("地址：宜蘭市中山路五段130號", "yilan", "宜蘭市", "宜蘭縣宜蘭市中山路五段130號"),  # 省略縣名
+                ("地址：260宜蘭縣宜蘭市三清路12號", "yilan", "宜蘭市", "宜蘭縣宜蘭市三清路12號"),
+                ("地址：花蓮縣 花蓮市 節約街7號", "hualien", "花蓮市", "花蓮縣花蓮市節約街7號"),
+                ("地址：花蓮吉安鄉中央路三段1號", "hualien", "吉安鄉", "花蓮縣吉安鄉中央路三段1號")):
+            p = self.derive("某店", text)
+            self.assertEqual((p["scope"], p.get("district"), p.get("address")), (scope, district, address), text)
+        p = self.derive("【台北近郊】某牧場", "地址：宜蘭縣員山鄉湖北村12鄰99號")  # 沒有路名的門牌
+        self.assertEqual((p["scope"], p["district"], p.get("address")), ("yilan", "員山鄉", None))
+        self.assertEqual(self.derive("某店", "地址：花蓮縣富里鄉羅山71號")["district"], "富里鄉")
         p = self.derive("[南投]某某甕缸雞", "台南市安平區建平十七街3號")  # 內文只寫了別家分店的門牌
         self.assertEqual((p["scope"], p.get("address")), ("outside", None))
         # 市名和區對不上的寫法不當成門牌
@@ -137,6 +150,32 @@ class TestFetch(unittest.TestCase):
             return text.replace("某店", '某"店', 1) if set(numbers) & set(range(6)) else text
 
         self.assertEqual(len(blogs.fetch_posts(BLOG, "2025-01-01", get=get, sleep=lambda _s: None)), 244)
+
+    def test_blank_page_is_fetched_in_smaller_parts(self):
+        def get(url, limit=10):
+            if url.endswith("robots.txt"):
+                return ""
+            size, page = (int(x) for x in re.search(r"per_page=(\d+)&page=(\d+)", url).groups())
+            if size > limit:
+                return ""
+            numbers = range((page - 1) * size, min(page * size, 25))
+            if not numbers:
+                raise urllib.error.HTTPError(url, 400, "past the end", {}, None)
+            return json.dumps([wp(f"某店{n}", "", link=f"https://blog.example/{n}") for n in numbers])
+
+        self.assertEqual(len(blogs.fetch_posts(BLOG, "2025-01-01", get=get, sleep=lambda _s: None)), 25)
+        with self.assertRaises(ValueError):  # 小頁也空白：算抓取失敗，不逐篇試
+            blogs.fetch_posts(BLOG, "2025-01-01", get=lambda url: get(url, 0), sleep=lambda _s: None)
+
+    def test_crawl_delay_from_robots(self):
+        waits = []
+        blogs.fetch_posts(BLOG, "2025-01-01", sleep=waits.append,
+                          get=lambda url: "User-agent: *\nCrawl-delay: 20" if url.endswith("robots.txt") else "[]")
+        self.assertEqual(waits, [20])
+        self.assertEqual(blogs.crawl_delay("User-agent: Other\nCrawl-delay: 20"), blogs.DELAY_SECONDS)
+        self.assertEqual(blogs.crawl_delay("User-agent: *\nCrawl-delay: 10.5"), 11)
+        with self.assertRaises(ValueError):
+            blogs.crawl_delay("User-agent: *\nCrawl-delay: 86400")
 
     def test_challenge_page_is_a_failure(self):
         calls = []

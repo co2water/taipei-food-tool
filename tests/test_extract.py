@@ -191,6 +191,15 @@ class TestScope(unittest.TestCase):
             ("[食記] 高雄.鼓山 - 丹丹漢堡", "kaohsiung", "鼓山區"),
             ("[食記] 左營 某某小館", "kaohsiung", "左營區"),
             ("[食記] 高雄縣鳳山市 某某小館", "kaohsiung", "鳳山區"),
+            ("[食記] 宜蘭羅東 某某小館", "yilan", "羅東鎮"),
+            ("[食記] 宜蘭.礁溪 - 某某小館", "yilan", "礁溪鄉"),
+            ("[食記] 宜蘭市 某某小館", "yilan", "宜蘭市"),
+            ("[食記] 花蓮縣花蓮市 某某小館", "hualien", "花蓮市"),
+            ("[食記] 花蓮市。某某小館", "hualien", "花蓮市"),
+            ("【花蓮光復美食】某某小館", "hualien", "光復鄉"),
+            ("[食記] 宜蘭大同 某某小館", "yilan", "大同鄉"),
+            ("[食記] 大同 某某小館", "taipei", "大同區"),
+            ("[食記] 礁溪 某某小館", "yilan", "礁溪鄉"),
         ):
             self.assertEqual(extract.classify_scope(title), scope, title)
             self.assertEqual(top(title, source="ptt")["district"], district, title)
@@ -216,6 +225,18 @@ class TestScope(unittest.TestCase):
                 ("[食記] 高雄美濃 某某小館", "kaohsiung", "美濃區"), ("桃園八德美食｜某某小館", "taoyuan", "八德區")):
             self.assertEqual((extract.classify_scope(title), top(title, source="ptt").get("district")), (scope, district), title)
         self.assertEqual(top("[食記] 台南 中西式早餐 某某", source="ptt").get("district"), None)
+
+    def test_eastern_dishes_and_names_elsewhere(self):
+        for title, scope, district in (
+                ("[食記] 宜蘭三星蔥油餅 台北大安", "taipei", "大安區"), ("[食記] 花蓮扁食 台北板橋區", "new_taipei", "板橋區"),
+                ("[食記] 宜蘭 三星蔥肉餅", "yilan", None), ("[食記] 台北米其林三星 某某小館", "taipei", None),
+                ("宜蘭手工蔥油餅 台北中山區 某某", "taipei", "中山區"), ("花蓮臭豆腐 台中東區 某某", "taichung", "台中東區"),
+                ("[食記] 花蓮 玉里橋頭臭豆腐 花蓮店", "hualien", None), ("[食記] 宜蘭羅東 某某小館", "yilan", "羅東鎮"),
+                ("【台北美食】宜蘭小吃 某某食堂", "taipei", None), ("【台北美食】花蓮扁食｜在地老店", "taipei", None),
+                ("【吉祥冰城】 羅東平價綿綿冰推薦", "yilan", None), ("【某某蛋糕礁溪店】超人氣千層", "yilan", None),
+                ("【公館美食】羅東肉羹 某某", "unknown", None), ("吉安街早午餐 某某小館", "unknown", None),
+                ("[食記] 光復南路 某某小館", "unknown", None), ("[食記] 中和員山路 某某小館", "unknown", None)):
+            self.assertEqual((extract.classify_scope(title), (top(title, source="ptt") or {}).get("district")), (scope, district), title) if district else self.assertEqual(extract.classify_scope(title), scope, title)
 
     def test_same_named_places(self):
         self.assertEqual(top("[食記] 台北大安 某某小館", source="ptt")["district"], "大安區")
@@ -249,7 +270,7 @@ class TestScope(unittest.TestCase):
 
     def test_outside(self):
         for title in (
-            "[食記] 宜蘭 某店",
+            "[食記] 台東 某店",
             "[食記] 曼谷 鐵道旁咖啡店-JACK Rails Slow Bar",
             "[食記] 嘉義市西區。某店",
             "[食記] 屏東.東港 - 某某海產",

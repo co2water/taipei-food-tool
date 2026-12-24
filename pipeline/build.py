@@ -116,6 +116,11 @@ def build(seed_path, feed, out_path, queue_path, today=None, osm_pois=None,
             found = locate.district_in_title(item.get("title"))
             if found:
                 item["district"] = found
+    for item in ptt_items + blog_items:  # 「台北 宜蘭羅東肉羹」：標題寫明在台北，羅東只是料理名的一部分
+        city, scope = cities.city_of(item.get("district")), item.get("scope")
+        if (city and scope in cities.CITIES and city != scope
+                and {city, scope} != {"taipei", "new_taipei"}):  # 外圍的店常標「台北美食」，仍以區為準
+            item["district"] = None
     # 涵蓋城市以外（PTT Food 版多數食記在外縣市／國外）不對應、不進佇列，只計數
     out_of_scope = [i for i in blog_items + ptt_items if i.get("scope") == "outside"]
     blog_items = [i for i in blog_items if i.get("scope") != "outside"]
