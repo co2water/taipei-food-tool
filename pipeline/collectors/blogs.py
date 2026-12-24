@@ -22,13 +22,14 @@ from html import unescape
 from .. import addresses, prices
 from ..cities import city_of
 from ..extract import OTHER_CITIES, classify_scope
+from ..locate import district_in_title
 
 USER_AGENT = "taipei-food-tool/0.1 (+https://github.com/co2water/taipei-food-tool)"
 DELAY_SECONDS = 2.0
 MAX_DELAY_SECONDS = 60
 PAGE_SIZE = 100
 MAX_PAGES = 15
-FACTS_VERSION = 6  # derive() 抽取的欄位有增減時加一，快取會重新回溯一年
+FACTS_VERSION = 8  # derive() 抽取的欄位有增減時加一，快取會重新回溯一年
 TAIPEI_TZ = timezone(timedelta(hours=8))
 CONTENT_TAG = "{http://purl.org/rss/1.0/modules/content/}encoded"
 
@@ -90,7 +91,8 @@ def derive(title, url, day, body, blog, categories=()):
     found = addresses.find_addresses(text)
     unique = {a["key"]: a for a in found}
     roundup = bool(ROUNDUP_RE.search(title)) or len(unique) >= 4
-    main = None if roundup else addresses.main_address(text, found)
+    named = classify_scope(title, "")
+    main = None if roundup else addresses.main_address(text, found, None if named == "taipei" else named, district_in_title(title))  # 外圍的店也常標「台北美食」
     area = None if roundup or main else addresses.labelled_place(text)
     place = re.match(r"\s*[\[【]([^\]】]{2,4})[\]】]", title)
     if place and place[1] in OTHER_CITIES:  # 「[南投]…」：內文的門牌是別家分店
@@ -102,7 +104,7 @@ def derive(title, url, day, body, blog, categories=()):
     elif area:
         scope = city_of(area)
     else:
-        scope = classify_scope(title, "")
+        scope = named
     post = {
         "title": title, "url": url, "date": day, "source": blog["name"], "author": blog["name"],
         "scope": scope,
@@ -116,7 +118,7 @@ def derive(title, url, day, body, blog, categories=()):
     elif area:
         post["district"] = area
     if not roundup:
-        phones = addresses.find_phones(text)
+        phones = [p for p in addresses.find_phones(text) if addresses.phone_in_city(p, scope)]
         if len(phones) == 1:  # 多個電話時分不出哪一個是這家店的
             post["phone"] = phones[0]
         price = prices.extract(title, text)

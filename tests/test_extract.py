@@ -273,10 +273,50 @@ class TestScope(unittest.TestCase):
             "[食記] 台東 某店",
             "[食記] 曼谷 鐵道旁咖啡店-JACK Rails Slow Bar",
             "[食記] 嘉義市西區。某店",
-            "[食記] 屏東.東港 - 某某海產",
+            "[食記] 嘉義.布袋 - 某某海產",
             "[食記] 國泰航空CX443 TPE台北-HKG香港 A321neo",
         ):
             self.assertEqual(extract.classify_scope(title), "outside", title)
+
+    def test_lodging_and_sights_are_not_food(self):
+        for title in ("宜蘭五結住宿推薦｜『FUN輕鬆民宿』房間有溜滑梯，附早餐", "南投旅遊景點｜『水蛙頭步道』日月潭九蛙疊像",
+                      "苗栗頭份親子景點｜『頭份滑步車公園』滑步車賽道", "【屏東住宿】枋客文旅︱頂樓絕美夜景"):
+            self.assertFalse(extract.is_food_post(title), title)
+        for title in ("【2026埔里景點一日遊】TOP30景點推薦，埔里周邊美食&住宿攻略", "【台南景點】美裕草莓園！草莓香腸好好吃",
+                      "【某某民宿餐廳】南庄客家菜", "[食記] 台北大安 某某", "公園旁的牛肉麵", "桃園星巴克大溪公園門市"):
+            self.assertTrue(extract.is_food_post(title), title)
+        for title in ("壽司郎 三重公園店開幕！", "【中山公園站】蚵仔煎老店", "新竹公園 麗池湖畔咖哩", "公園路 某某老店",
+                      "【墾丁美食住宿】鴨肉冬粉、綠豆饌", "步道口的黑輪攤"):
+            self.assertTrue(extract.is_food_post(title), title)
+
+    def test_keelung_miaoli_nantou_pingtung(self):
+        for title, scope in (
+            ("[食記] 基隆 廟口鼎邊趖", "keelung"),
+            ("[食記] 台北 基隆路 某某麵店", "taipei"),  # 基隆路在台北
+            ("【基隆路美食】某某咖哩", "unknown"),
+            ("[食記] 信義區 基隆營養三明治", "taipei"),
+            ("[食記] 基隆信義 某某海產", "keelung"),
+            ("[食記] 台北信義 某某", "taipei"),
+            ("[食記] 南投信義 某某", "nantou"),
+            ("[食記] 清境 某某", "nantou"),
+            ("[食記] 台中 南投意麵", "taichung"),
+            ("[食記] 台中 埔里米粉", "taichung"),
+            ("[食記] 頭份 某某", "miaoli"),
+            ("[食記] 苗栗公館 某某", "miaoli"),
+            ("[食記] 公館 某某", "unknown"),  # 台北也有公館
+            ("[食記] 內湖 大湖公園站 某某", "taipei"),
+            ("[食記] 小琉球 某某燒烤", "pingtung"),
+            ("[食記] 屏東東港 某某", "pingtung"),
+            ("[食記] 台北 東港鮪魚飯", "taipei"),
+            ("[食記] 台北 萬巒豬腳", "taipei"),
+            ("[食記] 台北中山 潮州牛肉火鍋", "taipei"),
+            ("[食記] 高雄 屏東肉圓", "kaohsiung"),
+            ("[食記] 台中 暖暖的火鍋", "taichung"),
+            ("永康街 南投滷肉飯", "unknown"),
+            ("西門町美食｜屏東燒冷冰", "unknown"),
+            ("[食記] 霧臺鄉 某某", "pingtung"),
+        ):
+            self.assertEqual(extract.classify_scope(title), scope, title)
 
     def test_unknown_not_guessed(self):
         self.assertEqual(extract.classify_scope("[食記] 島語大巨蛋店"), "unknown")

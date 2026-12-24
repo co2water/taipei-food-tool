@@ -27,7 +27,8 @@ CUISINE_WORDS = (
     "西式料理", "餐廳", "食堂", "小館", "料理", "美食",
 )
 MARKETING_WORDS = (
-    "台北美食", "臺北美食", "桃園美食", "新竹美食", "台中美食", "臺中美食", "台南美食", "臺南美食", "高雄美食", "宜蘭美食", "花蓮美食", "必吃", "必訪", "推薦", "食記", "心得", "開箱",
+    "台北美食", "臺北美食", "桃園美食", "新竹美食", "台中美食", "臺中美食", "台南美食", "臺南美食", "高雄美食", "宜蘭美食", "花蓮美食",
+    "基隆美食", "苗栗美食", "南投美食", "屏東美食", "必吃", "必訪", "推薦", "食記", "心得", "開箱",
     "超好吃", "好吃", "人氣", "排隊", "名店", "新開幕", "新店", "懶人包",
     "總整理", "精選", "排行榜", "top", "cp值", "高cp", "平價", "奢華",
     "約會", "聚餐", "慶生", "打卡", "網美", "隱藏版", "在地人", "老饕",
@@ -35,8 +36,7 @@ MARKETING_WORDS = (
 # 涵蓋城市以外的台灣縣市與常見國外地點（PTT Food 版的食記多半在這些地方，
 # 標題開頭是這些地點時判定為範圍外，不進餐廳對應與審核佇列）
 OTHER_CITIES = (
-    "基隆", "苗栗", "彰化",
-    "南投", "雲林", "嘉義", "屏東",
+    "彰化", "雲林", "嘉義",
     "台東", "臺東", "澎湖", "金門", "馬祖",
 )
 FOREIGN_PLACES = (
@@ -92,7 +92,7 @@ _CITY_PLACE_RE = re.compile(rf"(?P<city>{CITY_ALT})\s*(?:{PLACE_ALT})(?P<sep>{_L
 
 
 def _district_in(text):
-    text = text or ""
+    text = (text or "").replace("霧臺", "霧台")
     for match in _CITY_PLACE_RE.finditer(text):  # 「台中市大安區」「新竹竹北」要連市名一起看
         found = resolve_match(match["city"], match, match["sep"] is not None)
         if found:
@@ -201,7 +201,8 @@ _PREFIX_RE = re.compile(
 # 「台南虱目魚」「高雄木瓜牛奶」是料理名，別的城市也有店；標題另有地點時以那個地點為準
 _DISH_NOT_PLACE = re.compile(
     r"(?:台南|臺南|高雄)(?:擔仔麵|意麵|鱔魚|虱目魚|碗粿|米糕|牛肉湯|土魠|鍋燒|肉圓|蝦捲|鹹粥|木瓜牛奶|鴨肉|粿仔|土產牛肉|度小月)"
-    r"|宜蘭(?:三星蔥|三星葱|蔥油餅|蔥餅|米粉羹|麻醬麵|卜肉|鴨賞|牛舌餅)|花蓮(?:扁食|炸蛋|炸彈|蔥油餅|麻糬|薯|玉里麵|水尾臭豆腐)")
+    r"|宜蘭(?:三星蔥|三星葱|蔥油餅|蔥餅|米粉羹|麻醬麵|卜肉|鴨賞|牛舌餅)|花蓮(?:扁食|炸蛋|炸彈|蔥油餅|麻糬|薯|玉里麵|水尾臭豆腐)"
+    r"|基隆(?:[路河]|營養三明治|三明治|鼎邊|天婦羅|甜不辣|泡泡冰)|南投意麵|屏東(?:肉圓|黑鮪魚|鮪魚|可可|飯湯|旗魚)")
 _DISTRICT_PREFIX_RE = re.compile(
     rf"^(?:(?P<full>{'|'.join(DISTRICTS)})|(?P<short>{'|'.join(sorted(SAFE_SHORT, key=len, reverse=True))}))"
     rf"{_LOCATION_SEPARATOR}(?P<rest>.+)$")
@@ -267,19 +268,37 @@ for _city, _data in CITIES.items():
     _labels = "|".join(p + {"台北": "(?!橋)", "臺北": "(?!橋)", "新北": "(?!投)"}.get(p, "")
                        for p, c in CITY_PREFIX.items() if c == _city and len(p) == 2)
     _CITY_SIGNALS.append((re.compile(rf"(?:{_labels})\s*(?:{'' if _city == 'taipei' else '美食|餐廳|'}{'|'.join(s + _NOT_PLACE.get(s, '') for s in _own)})"), _city))
-_EASTERN = ("yilan", "hualien")  # 這兩縣的地名常拿來當料理名，鄉鎮名在別處則少見
+# 這些縣市的地名常拿來當料理名（宜蘭小吃、屏東肉圓），鄉鎮名在別處則少見
+_OUTLYING = ("yilan", "hualien", "keelung", "miaoli", "nantou", "pingtung")
 # 部落格常把外圍的店也標「台北美食」：標題另有別市的區名時不判定（樹林、三峽常是一般詞，不算）
 _ELSEWHERE_HINT = re.compile("|".join(
-    [s for s, d in SAFE_SHORT.items() if city_of(d) != "taipei" and s not in ("樹林", "三峽")]
-    + [p for p, c in CITY_PREFIX.items() if c not in ("taipei", "new_taipei", *_EASTERN) and len(p) == 2]))  # 台北也有很多宜蘭、花蓮小吃
+    [s for s, d in SAFE_SHORT.items() if city_of(d) not in ("taipei", *_OUTLYING[2:]) and s not in ("樹林", "三峽")]
+    + [p for p, c in CITY_PREFIX.items() if c not in ("taipei", "new_taipei", *_OUTLYING) and len(p) == 2]))  # 台北也有很多宜蘭、花蓮小吃
 
 
 _TOWN_FOOD = re.compile("(%s)(?:美食|小吃|餐廳)" % "|".join(sorted(SAFE_SHORT, key=len, reverse=True)))
 
 
-# 開頭的【】裡、緊接在後面或標題開頭的宜蘭、花蓮鄉鎮名（不含「吉安街」這類路名）
+# 開頭的【】裡、緊接在後面或標題開頭的外圍縣市鄉鎮名（不含「吉安街」這類路名）
 _LEAD_TOWN = re.compile(r"\s*(?:20\d\d\s*)?(?:【[^】]*?(?=[^】]*】)|【(?![^】]*(?:美食|小吃|餐廳|景點))[^】]*】\s*)?(%s)(?![路街])" % "|".join(
-    sorted((s for s, d in SAFE_SHORT.items() if city_of(d) in _EASTERN), key=len, reverse=True)))
+    sorted((s for s, d in SAFE_SHORT.items() if city_of(d) in _OUTLYING), key=len, reverse=True)))
+
+
+_LODGING_RE = re.compile(r"(?:(?!美食)[^｜|】』\]]){0,16}(?:住宿|民宿)(?:推薦|開箱|心得)*\s*[｜|】\]]")  # 「宜蘭五結住宿推薦｜…」
+_NOT_FOOD_RE = re.compile(r"住宿|民宿|旅店|旅館|景點|步道|公園(?!路|[^，。｜|】]{0,3}[站店])|樂園|農場")
+_FOOD_RE = re.compile(
+    r"[食吃餐麵飯鍋甜冰茶燒烤牛豬雞鴨鵝魚蝦湯粥滷餃餅菜粿丼堡酒肉炒煎糕粽]|料理|壽司|咖哩|豆腐|可頌|巧克力|黑輪|關東煮|包子|味蕾|乳酪|咖啡|星巴克|海鮮|蛋糕|麵包|豆花|飲料|伴手禮|便當|小館|披薩|cafe|café|coffee|bakery|pizza|bistro|brunch|ramen|sushi", re.I)
+
+
+def is_food_post(title):
+    """旅遊部落格的分類常混著民宿、步道、樂園；標題寫明是那些、又沒提到吃的才排除，不確定的留著。"""
+    title = title or ""
+    if _LODGING_RE.match(title):
+        return False
+    return not _NOT_FOOD_RE.search(title) or bool(_FOOD_RE.search(title))
+
+
+_TAIPEI_SPOT_RE = re.compile("西門町|永康街|師大夜市|饒河|寧夏夜市|士林夜市|通化|臨江街|南機場|北車|府中|樂華夜市")
 
 
 def _only_city(title):
@@ -287,6 +306,8 @@ def _only_city(title):
     match = _TOWN_FOOD.search(title)
     if match:
         return city_of(SAFE_SHORT[match.group(1)])
+    if _TAIPEI_SPOT_RE.search(title):  # 「永康街 南投滷肉飯」：雙北的店賣別處的小吃，不靠單一市名判定
+        return "unknown"
     title = _DISH_NOT_PLACE.sub("", title)
     named = {city for label, city in CITY_PREFIX.items() if len(label) == 2 and label in title}
     if len(named) == 1 and not named & {"taipei", "new_taipei"} and not any(
@@ -307,6 +328,7 @@ def classify_scope(title="", body=""):
     無前綴時看市名／行政區／地址訊號，取最早出現的；都沒有回 unknown（不亂猜，
     仍進對應／審核佇列）。航空、機場貴賓室類直接 outside。
     """
+    title = (title or "").replace("霧臺", "霧台")
     rest, brackets = _strip_bracket_prefix(title)
     for bracket in brackets:
         if bracket in OTHER_CITIES or bracket in FOREIGN_PLACES:
@@ -326,7 +348,7 @@ def classify_scope(title="", body=""):
         return "outside"
     _, place, scope = _location_prefix(rest)
     # 「新加坡冰城 台南麻豆」「花蓮臭豆腐 台中東區」：開頭是店名的一部分，後面寫了市和區
-    if scope == "outside" or scope in _EASTERN and not place:
+    if scope == "outside" or scope in _OUTLYING and not place:
         for match in _CITY_PLACE_RE.finditer(rest):
             district = resolve_match(match["city"], match, match["sep"] is not None)
             if district and match["sep"] is not None:

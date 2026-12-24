@@ -58,6 +58,10 @@ class TestAddresses(unittest.TestCase):
         self.assertEqual(addresses.find_phones("06-222-3344、07 5583777"), ["6-2223344", "7-5583777"])
         self.assertEqual(addresses.find_phones("03-936-1234、(039)361-234、038-333-555、(03)8333555"), ["3-9361234", "3-8333555"])
         self.assertEqual(addresses.find_phones("+886 38 359 819、+886 3 936 1234"), ["3-8359819", "3-9361234"])
+        self.assertEqual(addresses.find_phones("037-123456、(037)123-456、049-298-1234、(08)755-1234、08 889 9575"),
+                         ["3-7123456", "4-92981234", "8-7551234", "8-8899575"])
+        self.assertEqual(addresses.find_phones("0800-123456、0800123456、082-312345、089-123456"), [])  # 免付費電話、金門、台東
+        self.assertEqual(addresses.find_phones("049-2-981234、+886 49 2422 279"), ["4-92981234", "4-92422279"])
         self.assertEqual(addresses.find_phones("2026-06 100 2025"), [])  # 日期不是電話
 
 
@@ -90,14 +94,26 @@ class TestDerive(unittest.TestCase):
                 ("地址：宜蘭市中山路五段130號", "yilan", "宜蘭市", "宜蘭縣宜蘭市中山路五段130號"),  # 省略縣名
                 ("地址：260宜蘭縣宜蘭市三清路12號", "yilan", "宜蘭市", "宜蘭縣宜蘭市三清路12號"),
                 ("地址：花蓮縣 花蓮市 節約街7號", "hualien", "花蓮市", "花蓮縣花蓮市節約街7號"),
-                ("地址：花蓮吉安鄉中央路三段1號", "hualien", "吉安鄉", "花蓮縣吉安鄉中央路三段1號")):
+                ("地址：花蓮吉安鄉中央路三段1號", "hualien", "吉安鄉", "花蓮縣吉安鄉中央路三段1號"),
+                ("地址：200基隆市信義區信一路1號", "keelung", "基隆信義區", "基隆市信義區信一路1號"),
+                ("地址：苗栗頭份市中正二路210號", "miaoli", "頭份市", "苗栗縣頭份市中正二路210號"),
+                ("地址：南投縣信義鄉明德村玉山路1號", "nantou", "信義鄉", "南投縣信義鄉明德村玉山路1號"),
+                ("地址：屏東縣霧臺鄉中山路1號", "pingtung", "霧台鄉", "屏東縣霧台鄉中山路1號"),
+                ("地址：台北市信義區基隆路一段1號", "taipei", "信義區", "台北市信義區基隆路一段1號")):
             p = self.derive("某店", text)
             self.assertEqual((p["scope"], p.get("district"), p.get("address")), (scope, district, address), text)
         p = self.derive("【台北近郊】某牧場", "地址：宜蘭縣員山鄉湖北村12鄰99號")  # 沒有路名的門牌
         self.assertEqual((p["scope"], p["district"], p.get("address")), ("yilan", "員山鄉", None))
         self.assertEqual(self.derive("某店", "地址：花蓮縣富里鄉羅山71號")["district"], "富里鄉")
-        p = self.derive("[南投]某某甕缸雞", "台南市安平區建平十七街3號")  # 內文只寫了別家分店的門牌
+        p = self.derive("[彰化]某某甕缸雞", "台南市安平區建平十七街3號")  # 內文只寫了別家分店的門牌
         self.assertEqual((p["scope"], p.get("address")), ("outside", None))
+        # 文中另有別市分店的門牌、電話：用和標題相符的那一個
+        p = self.derive("【新竹某某窯烤雞】芎林美食推薦", "新竹縣芎林鄉富林路二段556-1號 03-592-1234 南投店 南投縣草屯鎮中正路1號 049-2802217")
+        self.assertEqual((p["district"], p["phone"]), ("芎林鄉", "3-5921234"))
+        p = self.derive("【台中神岡美食】某某蚵嗲", "台中市神岡區三社路241巷33號，苗栗縣頭份市中正路5號，04-2562-1234")
+        self.assertEqual((p["district"], p["phone"]), ("神岡區", "4-25621234"))
+        self.assertNotIn("address", self.derive("【台北美食】某某", "台北市大安區金華街1號 新北市板橋區文化路一段1號"))
+        self.assertNotIn("phone", self.derive("[食記] 台中 某某", "電話 08-7551234"))
         # 市名和區對不上的寫法不當成門牌
         self.assertNotIn("address", self.derive("某店", "地址：台北市板橋區文化路一段1號"))
         p = self.derive("【台北美食】大安區懶人包", "地址：台北市大安區金華街1號")

@@ -15,6 +15,7 @@ import urllib.request
 import zlib
 
 OVERPASS_URL = "https://overpass-api.de/api/interpreter"
+OVERPASS_MIRROR = "https://maps.mail.ru/osm/tools/overpass/api/interpreter"  # 主站滿載時輪流試的公開鏡像，同一份 OSM 資料
 USER_AGENT = "taipei-food-tool/0.1 (+https://github.com/co2water/taipei-food-tool)"
 
 # 台北市大致範圍 (south, west, north, east)
@@ -128,11 +129,11 @@ def fetch_osm_restaurants(bbox=TAIPEI_BBOX, timeout=120):
 
 
 def fetch_city_restaurants(city="臺北市", timeout=240, attempts=5, first_wait=20, sleep=time.sleep):
-    """抓整個城市（例：臺北市、新竹縣）的店家。Overpass 常滿載（429/502/504），以指數退避重試。"""
+    """抓整個城市（例：臺北市、新竹縣）的店家。Overpass 常滿載（429/502/504），以指數退避重試，主站與鏡像輪流。"""
     data = urllib.parse.urlencode({"data": build_city_query(city)}).encode("utf-8")
     for attempt in range(attempts):
         request = urllib.request.Request(
-            OVERPASS_URL, data=data,
+            (OVERPASS_URL, OVERPASS_MIRROR)[attempt % 2], data=data,
             headers={"User-Agent": USER_AGENT, "Accept-Encoding": "gzip"},
         )
         try:

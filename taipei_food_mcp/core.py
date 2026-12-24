@@ -55,6 +55,10 @@ def _cache_path():
     return base / "taipei-food-mcp" / "restaurants.json"
 
 
+# 比鄉鎮名更常用的地名
+LANDMARKS = {"小琉球": "琉球鄉", "墾丁": "恆春鎮", "日月潭": "魚池鄉", "清境": "仁愛鄉"}
+
+
 def fold(text):
     text = unicodedata.normalize("NFKC", str(text or "")).lower().replace("臺", "台")
     return re.sub(r"\s+", "", text)
@@ -158,6 +162,7 @@ class Index:
         if not value:
             return None
         folded = fold(value)
+        folded = LANDMARKS.get(folded, folded)
         for city in self.cities:
             if folded in (city, city[:2]):
                 return city
@@ -287,8 +292,8 @@ def search_restaurants(store, query="", district=None, cuisine=None, latitude=No
     if (latitude is None) != (longitude is None):
         raise FoodError("latitude 和 longitude 要一起給。")
     near = latitude is not None
-    if near and not (22.4 <= latitude <= 25.35 and 120.0 <= longitude <= 122.05):
-        raise FoodError(f"座標不在涵蓋範圍附近。本資料只有{'、'.join(index.cities)}，請確認 latitude 約 22.4–25.3、"
+    if near and not (21.85 <= latitude <= 25.35 and 120.0 <= longitude <= 122.05):
+        raise FoodError(f"座標不在涵蓋範圍附近。本資料只有{'、'.join(index.cities)}，請確認 latitude 約 21.9–25.3、"
                         "longitude 約 120.0–122.0。")
     if near and not 50 <= radius_m <= 10_000:
         raise FoodError("radius_m 請給 50 到 10000 公尺。")

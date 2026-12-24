@@ -100,7 +100,8 @@ def build(seed_path, feed, out_path, queue_path, today=None, osm_pois=None,
             restaurants, place_id_search, today=today)
 
     # 帶 scope 的是 collectors/blogs.py 已判定過地點的文章，走店名＋地點佐證的配對
-    located = [a for a in feed.get("blog_articles", []) if "scope" in a]
+    located = [a for a in feed.get("blog_articles", [])
+               if "scope" in a and extract.is_food_post(a.get("title"))]
     blog_items = enrich_articles([a for a in feed.get("blog_articles", [])
                                   if "scope" not in a])
     ptt_items = list(feed.get("ptt_posts", []))

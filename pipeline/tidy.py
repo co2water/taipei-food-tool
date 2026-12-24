@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import re
 
+from . import addresses
 from .cities import ALL_DISTRICTS
 
 # 店名關鍵字 -> 菜系。只收幾乎不會誤判的詞；前面的優先
@@ -77,7 +78,11 @@ def prepare(restaurants, locator):
             r["id"] = r["osm_ref"].replace("/", "-")
         district = locator.locate(r.get("lat"), r.get("lng"))
         if r.get("source") == "osm" and district:
-            r["district"] = district  # 座標落點比手填的地址標籤可靠
+            written = addresses.place_in(r.get("address"))
+            # 座標落點比手填的地址標籤可靠；但緊貼界線時相信地址（東港漁港的店在 OSM 界線上差幾十公尺）
+            if written and written != district and locator.near(written, r["lat"], r["lng"], 80):
+                district = written
+            r["district"] = district
         elif r.get("district") not in ALL_DISTRICTS:
             r["district"] = district
         cuisine = clean_cuisine(r.get("cuisine"))

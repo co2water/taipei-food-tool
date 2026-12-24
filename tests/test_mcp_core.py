@@ -196,13 +196,19 @@ class TestCities(unittest.TestCase):
         posts = core.search_food_posts(self.store, district="新北市", today=date(2026, 12, 20))["posts"]
         self.assertEqual([p["city"] for p in posts], ["新北市"])
 
+    def test_landmark_names(self):
+        index = core.Index({"restaurants": [{"id": "a", "name": "某店", "district": "恆春鎮"}],
+                            "meta": {"cities": {"屏東縣": ["恆春鎮", "琉球鄉"]}, "official_names": {"恆春鎮": "屏東縣恆春鎮", "琉球鄉": "屏東縣琉球鄉"}}})
+        self.assertEqual(index.district("墾丁"), "恆春鎮")
+        self.assertEqual(index.district("小琉球"), "琉球鄉")
+
     def test_new_taipei_coordinates_accepted(self):
         found = core.search_restaurants(self.store, latitude=25.17, longitude=121.44, radius_m=500)
         self.assertEqual([r["id"] for r in found["restaurants"]], ["node-3"])
         with self.assertRaises(core.FoodError):
-            core.search_restaurants(self.store, latitude=22.0, longitude=120.74)  # 恆春
+            core.search_restaurants(self.store, latitude=21.5, longitude=120.74)  # 恆春外海
         with self.assertRaises(core.FoodError) as err:
-            core.search_restaurants(self.store, district="基隆")
+            core.search_restaurants(self.store, district="彰化")
         self.assertIn("新北市", str(err.exception))
 
 

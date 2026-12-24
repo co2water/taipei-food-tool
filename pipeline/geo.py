@@ -6,6 +6,7 @@ OSM 店家多半沒有 addr:district，只靠地址判定會讓行政區篩選�
 from __future__ import annotations
 
 import json
+import math
 from pathlib import Path
 
 DATA = Path(__file__).resolve().parent.parent / "data"
@@ -29,6 +30,22 @@ class DistrictLocator:
             with open(path, encoding="utf-8") as fh:
                 districts.update(json.load(fh)["districts"])
         return cls(districts)
+
+    def near(self, name, lat, lng, metres):
+        """座標離某區的界線多近（在 metres 公尺內回 True）。"""
+        if lat is None or lng is None:
+            return False
+        ky, kx = 111320.0, 111320.0 * math.cos(math.radians(lat))
+        for other, _box, segments in self._districts:
+            if other != name:
+                continue
+            for (lat1, lng1), (lat2, lng2) in segments:
+                ax, ay, bx, by = (lng1 - lng) * kx, (lat1 - lat) * ky, (lng2 - lng) * kx, (lat2 - lat) * ky
+                dx, dy = bx - ax, by - ay
+                t = max(0.0, min(1.0, -(ax * dx + ay * dy) / (dx * dx + dy * dy))) if dx or dy else 0.0
+                if math.hypot(ax + t * dx, ay + t * dy) <= metres:
+                    return True
+        return False
 
     def locate(self, lat, lng):
         """回傳行政區名；座標缺漏或不在涵蓋範圍內回 None。"""

@@ -7,7 +7,7 @@ repo 內只放可合法再散布的種子資料與範例。
 
 ### OpenStreetMap（餐廳 POI）
 - 授權：ODbL。使用與再散布須標註「© OpenStreetMap contributors」並遵守 share-alike。
-- Overpass API 請節制頻率（建議每日至多一次全量），並設定可識別的 User-Agent。
+- Overpass API 請節制頻率（建議每日至多一次全量），並設定可識別的 User-Agent。主站滿載時才改試一個公開鏡像（同一份 OSM 資料）。
   各縣市以行政區域分開查詢、分開快取，每個滿 7 天才重抓一次。
 - 行政區界線（`data/*-districts.json`）由 OSM 行政區 relation 簡化而來，同屬 ODbL。
 - 合併去重時記錄每欄位來源（provenance）與 osm_id；人工策展欄位優先，OSM 只補缺漏。
@@ -15,7 +15,7 @@ repo 內只放可合法再散布的種子資料與範例。
 
 ### PTT 美食版（Food）
 - 禮貌抓取：固定 User-Agent（含專案連結）、請求間隔至少 2 秒、每日增量、不做高頻全站掃描。
-  用看板搜尋 9 個縣市與 16 個大區（板橋、中壢、竹北、羅東…），每個詞每天通常只抓一頁，共約 25 個請求。
+  用看板搜尋 13 個縣市與 18 個大區（板橋、中壢、竹北、羅東…），每個詞每天通常只抓一頁，共約 31 個請求。
 - robots.txt（2026-12-15 查）對一般程式允許存取並宣告 `search=yes, ai-train=no, use=reference`，
   但禁止 AI 訓練與 AI 代理類爬蟲。本工具只建立「標題 + 連結」的索引，不用於訓練模型；
   若 robots.txt 改為禁止，應立即停用。

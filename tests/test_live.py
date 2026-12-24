@@ -37,7 +37,7 @@ class TestDistricts(unittest.TestCase):
         self.assertEqual(locator.locate(25.1677, 121.4456), "淡水區")   # 淡水老街
         self.assertEqual(locator.locate(24.9677, 121.5420), "新店區")   # 新店捷運站
         self.assertEqual(locator.locate(25.0093, 121.5181), "永和區")   # 頂溪站
-        self.assertIsNone(locator.locate(25.1283, 121.7419))            # 基隆廟口
+        self.assertEqual(locator.locate(25.1283, 121.7431), "仁愛區")   # 基隆廟口
         self.assertEqual(locator.locate(24.9537, 121.2256), "中壢區")   # 中壢車站
         self.assertEqual(locator.locate(24.8016, 120.9716), "新竹東區")  # 新竹車站
         self.assertEqual(locator.locate(24.8390, 121.0040), "竹北市")   # 竹北車站
@@ -46,14 +46,24 @@ class TestDistricts(unittest.TestCase):
         self.assertEqual(locator.locate(24.7547, 121.7582), "宜蘭市")   # 宜蘭車站
         self.assertEqual(locator.locate(23.9930, 121.6014), "花蓮市")   # 花蓮車站
         self.assertEqual(locator.locate(24.5300, 121.5000), "大同鄉")
-        self.assertIsNone(locator.locate(24.5600, 120.8200))            # 苗栗
+        self.assertEqual(locator.locate(24.5703, 120.8223), "苗栗市")   # 苗栗車站
+        self.assertEqual(locator.locate(23.9660, 120.9690), "埔里鎮")
+        self.assertEqual(locator.locate(24.0530, 121.1620), "仁愛鄉")   # 清境
+        self.assertEqual(locator.locate(22.0030, 120.7450), "恆春鎮")
+        self.assertEqual(locator.locate(22.3540, 120.3790), "琉球鄉")
+        self.assertIsNone(locator.locate(24.0817, 120.5385))            # 彰化車站
         self.assertEqual(locator.locate(22.9971, 120.2025), "中西區")   # 赤崁樓
         self.assertEqual(locator.locate(22.9971, 120.2126), "台南東區")  # 台南車站東側
         self.assertEqual(locator.locate(22.6874, 120.3075), "左營區")   # 左營高鐵站
         self.assertEqual(locator.locate(22.6266, 120.2816), "鹽埕區")   # 駁二一帶
         self.assertIsNone(locator.locate(23.4791, 120.4411))            # 嘉義車站
-        self.assertIsNone(locator.locate(22.6690, 120.4860))            # 屏東車站
+        self.assertEqual(locator.locate(22.6690, 120.4860), "屏東市")   # 屏東車站
         self.assertIsNone(locator.locate(None, None))
+        # 東港漁港緊貼界線：地址寫明東港鎮就用地址；離得遠的地址不採信
+        shops = [{"source": "osm", "lat": 22.46835, "lng": 120.44314, "name": "甲", "address": "屏東縣東港鎮朝隆路39號"},
+                 {"source": "osm", "lat": 22.6690, "lng": 120.4860, "name": "乙", "address": "屏東縣東港鎮朝隆路39號"}]
+        tidy.prepare(shops, locator)
+        self.assertEqual([s["district"] for s in shops], ["東港鎮", "屏東市"])
 
 
 class TestPttHistory(unittest.TestCase):
@@ -152,7 +162,8 @@ class TestOsmCache(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmp:
             pois, day = live.collect_osm_all(tmp, today=TODAY, fetch=fetch)
-            self.assertEqual({p["name"] for p in pois}, {"臺北市", "新北市", "桃園市", "新竹市", "新竹縣", "臺中市", "臺南市", "高雄市", "宜蘭縣", "花蓮縣"})
+            self.assertEqual({p["name"] for p in pois}, {"臺北市", "新北市", "桃園市", "新竹市", "新竹縣", "臺中市", "臺南市", "高雄市", "宜蘭縣", "花蓮縣",
+                                                         "基隆市", "苗栗縣", "南投縣", "屏東縣"})
             self.assertEqual(day, TODAY.isoformat())
 
     def test_cut_off_response_keeps_old_data(self):
