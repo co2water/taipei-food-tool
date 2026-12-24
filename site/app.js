@@ -33,6 +33,7 @@ const state = {
   here: null, hereMark: null,  // 使用者位置只留在記憶體，不儲存
   locating: false, sort: "score", sortBefore: "score",  // sort 是目前套用的排序；sortBefore 是開啟「附近」前的
   cityOf: new Map(),  // 行政區 -> 市名，來自 meta.cities
+  city: "", districts: [],  // 目前切換到的市（空字串是全部）；districts 是 [行政區, 店數]，依店數排序
 };
 /* 地區選單的值可以是市名（台北市、新北市）或行政區 */
 const placeOk = (place, district, city) => !place || place === district || place === city;
@@ -204,6 +205,7 @@ function locate() {
 
 function applyFilters() {
   const words = $("search").value.trim().split(/\s+/).map(fold).filter(Boolean);
+  syncCity();
   const district = $("district").value;
   const cuisine = $("cuisine").value;
   const price = $("price").value;
@@ -366,9 +368,10 @@ const postNote = (p, place) => [esc(postMeta(p)), esc(place || ""),
   p.price ? `<span class="nowrap">${esc(priceText(p.price))}</span>` : ""].filter(Boolean).join(" · ");
 
 function renderSide() {
-  const ranked = state.shops.filter(isRanked).sort(SORTS.score).slice(0, 10);
+  const shops = state.shops.filter((r) => !state.city || r._city === state.city);  // 排行榜跟著城市切換
+  const ranked = shops.filter(isRanked).sort(SORTS.score).slice(0, 10);
   const samples = (r) => (r.score ? r.score.samples : 0);
-  const top = ranked.length ? ranked : state.shops.filter((r) => samples(r) > 1)
+  const top = ranked.length ? ranked : shops.filter((r) => samples(r) > 1)
     .sort((a, b) => samples(b) - samples(a) || SORTS.score(a, b)).slice(0, 10);
   const min = state.meta.min_articles || 3;
   $("ranking-list").innerHTML = top.map((r) =>
@@ -510,21 +513,40 @@ function openDetail(id) {
 }
 
 /* ---------- 啟動 ---------- */
+const options = (rows) => rows.map(([v, n]) => `<option value="${esc(v)}">${esc(v)} ${num(n)}</option>`).join("");
+/* 地區選單：每個市一組，第一項是整個市。切換到某個市時只列那個市的區 */
+function fillDistricts() {
+  const value = $("district").value;
+  const all = Object.keys(state.meta.cities || {});
+  const groups = (state.city ? [state.city] : all).map((city) => {
+    const total = state.shops.filter((r) => r._city === city).length;
+    const own = state.districts.filter(([d]) => state.cityOf.get(d) === city);
+    return `<optgroup label="${esc(city)}">${options([[city, total], ...own])}</optgroup>`;
+  });
+  $("district").innerHTML = `<option value="">全部地區</option>${all.length ? groups.join("") : options(state.districts)}`;
+  $("district").value = value;
+}
+/* 城市按鈕跟著地區選單走：選單的值是唯一依據，網址、分享與清除條件都不必另外處理 */
+function syncCity() {
+  const value = $("district").value;
+  const city = value in (state.meta.cities || {}) ? value : cityText(value);
+  $("cities").querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.city === city)));
+  if (city === state.city) return;
+  state.city = city;
+  // 正在用鍵盤逐項選地區時不縮短選單，否則按到台北市就到不了新北市
+  if (!city || document.activeElement !== $("district")) fillDistricts();
+  renderSide();
+}
 function fillFilters() {
   const count = (key) => {
     const tally = new Map();
     state.shops.forEach((r) => [].concat(r[key] || []).forEach((v) => tally.set(v, (tally.get(v) || 0) + 1)));
     return [...tally].sort((a, b) => b[1] - a[1]);
   };
-  const options = (rows) => rows.map(([v, n]) => `<option value="${esc(v)}">${esc(v)} ${num(n)}</option>`).join("");
-  const districts = count("district");
-  const cities = Object.keys(state.meta.cities || {});
-  // 依市分組：每組第一項是整個市，其餘是該市的區（依店數）
-  $("district").insertAdjacentHTML("beforeend", cities.length ? cities.map((city) => {
-    const own = districts.filter(([d]) => state.cityOf.get(d) === city);
-    const total = state.shops.filter((r) => r._city === city).length;
-    return `<optgroup label="${esc(city)}">${options([[city, total], ...own])}</optgroup>`;
-  }).join("") : options(districts));
+  state.districts = count("district");
+  fillDistricts();
+  $("cities").hidden = !state.meta.cities;  // 範例資料沒有分市
+  $("cities").querySelectorAll("button").forEach((b) => { b.disabled = false; });
   $("cuisine").insertAdjacentHTML("beforeend", options(count("cuisine")));
   const total = (want) => state.shops.filter((r) => awardOk(r, want)).length;
   $("michelin").hidden = !total("any");  // 範例資料沒有米其林名單
@@ -574,6 +596,15 @@ async function init() {
   let timer;
   $("search").addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(applyFilters, 150); });
   ["district", "cuisine", "price", "michelin", "fav-only", "posts-only"].forEach((id) => $(id).addEventListener("change", applyFilters));
+  $("cities").addEventListener("click", (e) => {
+    const button = e.target.closest("button");
+    if (!button) return;
+    state.city = button.dataset.city;  // 已選某一區時再按同一個市，會回到整個市
+    fillDistricts();
+    $("district").value = state.city;
+    renderSide();
+    applyFilters();
+  });
   $("sort").addEventListener("change", () => {
     if ($("sort").value !== "near") { applyFilters(); return; }
     $("sort").value = state.sort;  // 定位成功後才換成依距離

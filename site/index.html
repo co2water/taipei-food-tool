@@ -21,6 +21,11 @@
 <header class="masthead">
   <h1>大台北餐廳地圖</h1>
   <p id="facts" class="facts">台北市、新北市的店家資料與食記</p>
+  <div id="cities" class="cities" role="group" aria-label="切換城市">
+    <button type="button" data-city="" aria-pressed="true" disabled>全部</button>
+    <button type="button" data-city="台北市" aria-pressed="false" disabled>台北市</button>
+    <button type="button" data-city="新北市" aria-pressed="false" disabled>新北市</button>
+  </div>
 </header>
 
 <form class="controls" id="controls" role="search" aria-label="搜尋與篩選">
