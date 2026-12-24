@@ -139,15 +139,23 @@ def collect_ptt_all(cache_dir, today=None, fetch=ptt.fetch_board_search, queries
     return sorted(posts.values(), key=lambda p: p["date"] or "", reverse=True), min(known, default=None)
 
 
-def collect_blogs(cache_dir, today=None, config=BLOGS_PATH, fetch=blogs.fetch_posts):
-    """回傳 (近一年文章, 各來源狀態)。某站失敗只影響該站，並沿用它的舊資料。"""
+def collect_blogs(cache_dir, today=None, config=BLOGS_PATH, fetch=blogs.fetch_posts, shared=None, pick=None):
+    """回傳 (近一年文章, 各來源狀態)。某站失敗只影響該站，並沿用它的舊資料。
+
+    shared：pipeline.local_blogs 在自己電腦上收集好的結果檔。標了 "collect": "local" 的站
+    不接受雲端主機連線，有這個檔時直接採用，不再去連。pick：只處理符合條件的站。
+    """
+    handed_over = _read(Path(shared)) if shared else None
     today = today or date.today()
     path = Path(cache_dir) / "blogs.json"
     cached = _read(path) or {}
     oldest = (today - timedelta(days=PTT_KEEP_DAYS)).isoformat()
     collected, kept_all, status = {}, [], []
     for blog in json.loads(Path(config).read_text(encoding="utf-8"))["blogs"]:
-        old = cached.get(blog["host"]) or {"fetched_at": None, "posts": []}
+        if pick and not pick(blog):
+            continue
+        local = (handed_over or {}).get(blog["host"]) if blog.get("collect") == "local" else None
+        old = local or cached.get(blog["host"]) or {"fetched_at": None, "posts": []}
         for post in old["posts"]:  # 0.5 以前的快取欄位叫 taipei_scope，當時新北一律算範圍外
             if "taipei_scope" in post:
                 post["scope"] = post.pop("taipei_scope")
@@ -159,8 +167,9 @@ def collect_blogs(cache_dir, today=None, config=BLOGS_PATH, fetch=blogs.fetch_po
             since = max(oldest, last.isoformat())
         posts, fetched_at, facts = {p["url"]: p for p in old["posts"]}, old["fetched_at"], old.get("facts")
         try:
-            posts.update({p["url"]: p for p in fetch(blog, since)})
-            fetched_at, facts = today.isoformat(), blogs.FACTS_VERSION
+            if local is None:
+                posts.update({p["url"]: p for p in fetch(blog, since)})
+                fetched_at, facts = today.isoformat(), blogs.FACTS_VERSION
         except blogs.RobotsDisallowed:
             print(f"{blog['host']} 的 robots.txt 已不允許抓取，停用並移除其文章", file=sys.stderr)
             posts, fetched_at = {}, None

@@ -291,6 +291,8 @@ def main(argv=None):
     parser.add_argument("--fetch-osm", action="store_true", help="呼叫 Overpass 抓台北餐廳 POI 並合併")
     parser.add_argument("--fetch-ptt", action="store_true",
                         help="抓 PTT Food 看板搜尋「台北」一頁（最新頁多為非台北食記）")
+    parser.add_argument("--local-blogs", metavar="FILE",
+                        help="pipeline.local_blogs 在自己電腦上收集的結果檔，給連不到那些部落格的主機用")
     parser.add_argument("--rss-url", action="append", help="部落格 RSS/Atom 網址（可重複）")
     parser.add_argument("--map-place-ids", action="store_true",
                         help="為尚無 place_id 的餐廳做 Google Place ID 對應（BYOK，"
@@ -362,7 +364,7 @@ def main(argv=None):
 
         osm_pois, osm_date = live.collect_osm_all(args.cache_dir)
         posts, ptt_date = live.collect_ptt_all(args.cache_dir)
-        articles, blog_status = live.collect_blogs(args.cache_dir)
+        articles, blog_status = live.collect_blogs(args.cache_dir, shared=args.local_blogs)
         feed = {"blog_articles": articles, "ptt_posts": posts}
         for url in args.rss_url or []:
             feed["blog_articles"].extend(rss.recent_items(rss.fetch_feed(url)))

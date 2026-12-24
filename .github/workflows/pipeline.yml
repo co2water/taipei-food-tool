@@ -35,10 +35,18 @@ jobs:
           path: data/.cache
           key: collected-${{ github.run_id }}
           restore-keys: collected-
+      # 有幾個部落格不接受雲端主機連線，由 pipeline.local_blogs 在自己電腦上收集後放到 release；
+      # 下載失敗時沿用快取裡的上一版
+      - name: Get blog data collected on a home computer
+        continue-on-error: true
+        run: |
+          mkdir -p data/.cache/local
+          curl -fsSL --retry 3 -o blogs.json "https://github.com/${{ github.repository }}/releases/download/blog-facts/blogs.json"
+          mv blogs.json data/.cache/local/blogs.json
       - name: Build data
         # 選配：--rss-url <部落格 RSS>、--map-place-ids（需 GOOGLE_PLACES_API_KEY）、
         # --summarize llm（需 LLM_API_KEY / LLM_MODEL），secrets 以 env 傳入
-        run: python -m pipeline.build --live
+        run: python -m pipeline.build --live --local-blogs data/.cache/local/blogs.json
       - name: Save collected data
         uses: actions/cache/save@v4
         with:

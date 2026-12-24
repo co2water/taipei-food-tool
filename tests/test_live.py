@@ -262,5 +262,39 @@ class TestTidyAndOutput(unittest.TestCase):
         self.assertEqual(data["latest_posts"][1]["restaurant_id"], "node-7")
 
 
+class TestLocalBlogs(unittest.TestCase):
+    CONFIG = {"blogs": [{"name": "遠", "host": "far.example", "collect": "local"}, {"name": "近", "host": "near.example"}]}
+
+    def collect(self, tmp, **options):
+        config = Path(tmp) / "config.json"
+        config.write_text(json.dumps(self.CONFIG), encoding="utf-8")
+        asked = []
+
+        def fetch(blog, _since):
+            asked.append(blog["host"])
+            return [{"title": "t", "url": f"https://{blog['host']}/1", "date": "2026-12-20", "scope": "tainan"}]
+        posts, status = live.collect_blogs(tmp, date(2026, 12, 24), config, fetch, **options)
+        return asked, [p["url"] for p in posts], status
+
+    def test_uses_the_handed_over_file(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            shared = Path(tmp) / "shared.json"
+            shared.write_text(json.dumps({"far.example": {"fetched_at": "2026-12-22", "facts": 5, "posts": [
+                {"title": "a", "url": "https://far.example/new", "date": "2026-12-21", "scope": "tainan"},
+                {"title": "b", "url": "https://far.example/old", "date": "2025-01-01", "scope": "tainan"}]}}), encoding="utf-8")
+            asked, urls, status = self.collect(tmp, shared=shared)
+            self.assertEqual(asked, ["near.example"])
+            self.assertEqual(urls, ["https://far.example/new", "https://near.example/1"])
+            self.assertEqual(status[0]["updated_at"], "2026-12-22")
+
+    def test_missing_file_falls_back_to_fetching(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertEqual(self.collect(tmp, shared=Path(tmp) / "none.json")[0], ["far.example", "near.example"])
+
+    def test_pick(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertEqual(self.collect(tmp, pick=lambda b: b.get("collect") == "local")[0], ["far.example"])
+
+
 if __name__ == "__main__":
     unittest.main()
