@@ -211,7 +211,7 @@ function locate() {
 /* ---------- 各區推薦 ---------- */
 /* 名次由 pipeline/recommend.py 每天算好；這裡只負責顯示。沿用地區選單，網址與分享就不必另外處理 */
 const hasPicks = () => Object.keys(state.picks).length > 0;
-const shortCity = (city) => city.replace(/市$/, "");
+const shortCity = (city) => city.replace(/縣?市$/, "");  // 新竹縣市 → 新竹
 /* 目前選的地區在哪個有推薦的市；沒選地區或選了其他縣市時是空字串 */
 function picksCity() {
   const place = $("district").value;
@@ -269,19 +269,25 @@ function renderPicks() {
   const listed = Object.keys(areas).filter((d) => areas[d].length);
   const none = Object.keys(areas).filter((d) => !areas[d].length);
   const items = place ? areas[place] : listed.map((d) => [d, areas[d]]);
+  const inGuide = state.shops.some((r) => r._city === city && r.michelin);
   const total = listed.reduce((n, d) => n + areas[d].length, 0);
-  $("picks-title").textContent = place ? (items.length ? `${place}推薦 ${items.length} 家` : `${place}目前沒有推薦`) : `${city} ${items.length} 區推薦`;
+  $("picks-title").textContent = place ? (items.length ? `${place}推薦 ${items.length} 家` : `${place}目前沒有推薦`) : `${city} ${items.length} 個行政區推薦`;
   $("picks-none").hidden = place ? items.length >= 10 : !none.length;
   $("picks-none").textContent = place ? `${!items.length ? "目前沒有能確認店家的單店食記，也沒有列入推薦的米其林餐廳。" : "有依據、也能確認店家的店不足 10 家時就少列，不湊數。"}`
     : `共 ${num(total)} 家。${none.join("、")}目前沒有能確認店家的單店食記，也沒有列入推薦的米其林餐廳，所以沒有列出。`;
-  $("picks-note").textContent = `${place ? "" : "這裡先列每區前 5 家。"}依米其林獎項${state.meta.michelin ? `（${state.meta.michelin.year} 指南）` : ""}與近一年寫過的作者人數排序，不是評分，本站也沒有試吃。星級餐廳每區最多 3 家；近一年沒人寫過的米其林餐廳，第 3 家起排在有兩位作者寫過的店之後。地圖標示為連鎖品牌的店、咖啡店、甜點店與疑似業配的食記不列入。每天重新計算，出發前請向店家確認。`;
+  const basis = inGuide ? `依米其林獎項${state.meta.michelin ? `（${state.meta.michelin.year} 指南）` : ""}與近一年寫過的作者人數排序，不是評分，本站也沒有試吃。星級餐廳每區最多 3 家；近一年沒人寫過的米其林餐廳，第 3 家起排在有兩位作者寫過的店之後。`
+    : `米其林指南沒有涵蓋${city}，這裡只依近一年寫過的作者人數排序，不是評分，本站也沒有試吃。`;
+  $("picks-note").textContent = `${place ? "" : "這裡先列每區前 5 家。"}${basis}地圖標示為連鎖品牌的店、咖啡店、甜點店與疑似業配的食記不列入。每天重新計算，出發前請向店家確認。`;
   const shown = place && !listed.includes(place) ? place : "";  // 沒有推薦的區平常不列，選到時才補上
   if ($("picks-places").dataset.for !== city + shown) {
     $("picks-places").dataset.for = city + shown;
-    $("picks-places").innerHTML = [...Object.keys(state.picks), ...listed, ...(shown ? [shown] : [])].map((d) =>
-      `<button type="button" data-place="${esc(d)}">${esc(d)}</button>`).join("");
+    const buttons = (pairs) => pairs.map(([d, text]) => `<button type="button" data-place="${esc(d)}">${esc(text)}</button>`).join("");
+    if (!$("picks-cities").children.length) $("picks-cities").innerHTML = buttons(Object.keys(state.picks).map((c) => [c, shortCity(c)]));
+    $("picks-places").innerHTML = buttons([[city, "各區總覽"], ...[...listed, ...(shown ? [shown] : [])].map((d) => [d, d])]);
   }
-  $("picks-places").querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.place === (place || city))));
+  const press = (id, value) => $(id).querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.place === value)));
+  press("picks-cities", city);
+  press("picks-places", place || city);
   $("picks-list").innerHTML = items.length && `<ol class="picks">${items.map(place ? pickCard : pickGroup).join("")}</ol>` || "";
   $("status").textContent = "";
   $("picks-back").textContent = `看${place || city}全部店家`;
@@ -625,7 +631,7 @@ function syncCity() {
   const value = $("district").value;
   const city = value in (state.meta.cities || {}) ? value : cityText(value);
   $("cities").querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.city === city)));
-  if (hasPicks()) $("to-picks").textContent = `${city in state.picks ? shortCity(city) : Object.keys(state.picks).map(shortCity).join("、")}各區推薦餐廳`;
+  if (hasPicks()) $("to-picks").textContent = `${city in state.picks ? shortCity(city) : city ? "其他縣市" : ""}各區推薦餐廳`;
   if (city === state.city) return;
   state.city = city;
   // 正在用鍵盤逐項選地區時不縮短選單，否則按到台北市就到不了其他縣市

@@ -19,7 +19,7 @@ SAME_PLACE_M = matching.SAME_PLACE_M
 # OSM 上真的有店叫「古早味」「超好吃」，但在標題裡幾乎都是形容詞
 _NOT_NAMES = {matching.fold(w) for w in MARKETING_WORDS + (
     "古早味", "預約制", "老麵店", "無菜單", "鴨血豆腐", "臭豆腐", "銅板美食", "下午茶", "宵夜", "手工",
-    "隱藏版", "老字號", "必比登", "米其林", "高cp值", "家常菜", "好滋味", "好味道", "烏石港", "南方澳")}
+    "隱藏版", "老字號", "必比登", "米其林", "高cp值", "家常菜", "好滋味", "好味道", "烏石港", "南方澳", "深夜食堂")}
 _AREA_RE = re.compile("(?:夜市|市場|商圈|美食街|老街|漁市|漁港)$")  # 標題提到夜市多半是在講位置，不是在寫夜市
 _CHAIN_SHOPS = 5  # 全部資料裡同名達到這個數目，就當成連鎖店
 _STREET_SPAN, _STREET_FAR_M = 100, 1000  # 門牌相差 100 號以內的店都在 1 公里外，就不是同一個地方
@@ -100,8 +100,9 @@ class Locator:
             if core not in _NOT_NAMES:  # 形容詞般的店名只靠電話或門牌配對
                 self.by_gram.setdefault(core[:2], []).append(r)
         by_id = {r.get("id"): r for r in restaurants} if listed else {}
+        by_id[None] = None  # id 寫 null：地圖上的同名店是別的分店
         self.listed = [(district, [matching.fold(w) for w in item.get("match", [item["name"]])], by_id[item["id"]])
-                       for district, items in (listed or {}).items() for item in items if item.get("id") in by_id]
+                       for district, items in (listed or {}).items() for item in items if "id" in item and item["id"] in by_id]
 
     def _far_from(self, address, shop):
         """文章的門牌在同一條路上有號碼相近的店，但都離這家店很遠：是同名的另一家。"""
@@ -148,7 +149,7 @@ class Locator:
         for place, words, shop in self.listed:
             if (district == place or not district and city == city_of(place)) and any(
                     w in title and not matching.only_compared(w, title) for w in words):
-                return shop, 0.96, "listed"
+                return (shop, 0.96, "listed") if shop else (None, 0.0, "listed_elsewhere")
         # 2. 標題段開頭就是店名，再用行政區與分店名縮小
         named = self._named(item.get("title"))
         if not named:

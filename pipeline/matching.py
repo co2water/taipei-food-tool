@@ -154,6 +154,9 @@ def _differs_only_by_type(a, b):
             and is_generic(long[len(short):]))
 
 
+TWO_CHAR_TYPE = 0.93  # 兩個字的店名，只差料理或店型
+
+
 def _bigrams(text):
     return {text[i:i + 2] for i in range(len(text) - 1)} or {text}
 
@@ -166,7 +169,7 @@ def name_similarity(a, b):
     if na == nb:
         return 1.0
     if _differs_only_by_type(na, nb):
-        return 0.95 if min(len(na), len(nb)) >= 3 else 0.93
+        return 0.95 if min(len(na), len(nb)) >= 3 else TWO_CHAR_TYPE
     seq = difflib.SequenceMatcher(None, na, nb).ratio()
     ba, bb = _bigrams(na), _bigrams(nb)
     jaccard = len(ba & bb) / len(ba | bb) if (ba | bb) else 0.0
@@ -212,6 +215,8 @@ def _raw_confidence(item, restaurant):
     name_score = name_similarity(candidate_name, restaurant.get("name", ""))
     if is_generic(normalize_name(candidate_name)):
         name_score = min(name_score, 0.5)
+    if name_score == TWO_CHAR_TYPE and not item.get("district"):  # 只寫「新竹迎曦」：是飯店，不是竹東的「迎曦早餐」
+        name_score = 0.8
     branch = restaurant.get("branch") or split_branch(restaurant.get("name"))[1]
     item_branch = item.get("branch") or split_branch(candidate_name)[1]
     branch_bonus = 0.0

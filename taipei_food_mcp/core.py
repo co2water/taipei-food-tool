@@ -374,13 +374,18 @@ PICKS_NOTE = ("排序依米其林獎項與近一年寫過的作者人數，不�
 
 
 def recommend_restaurants(store, district=None, limit=None):
-    """各區推薦；一次回好幾區時每區只列前幾家，總數不超過 MAX_PICK_ROWS。"""
+    """各區推薦；一次回好幾區時每區只列前幾家，總數不超過 MAX_PICK_ROWS。沒給地區時只回各區有幾家。"""
     index = store.index()
     if not index.picks:
         raise FoodError("目前的資料沒有各區推薦，請改用 search_restaurants。")
+    if not district:
+        return _envelope(store, index, available={city: {d: len(items) for d, items in districts.items() if items}
+                                                  for city, districts in index.picks.items()},
+                         no_picks=[d for districts in index.picks.values() for d, items in districts.items() if not items],
+                         hint="這是各區推薦的家數；請給 district（一個行政區，或整個縣市）再查一次，才會列出餐廳。")
     place = index.district(district)
     areas = {d: items for city, districts in index.picks.items() for d, items in districts.items()
-             if place in (None, city, d)}
+             if index.in_place(place, d, city)}
     if not areas:
         raise FoodError(f"各區推薦目前只有{'、'.join(index.picks)}，沒有「{district}」。"
                         "可改用 search_restaurants（with_reviews_only 或 michelin）。")
@@ -413,6 +418,10 @@ def recommend_restaurants(store, district=None, limit=None):
 
     body = {"recommendations": [{"district": d, "restaurants": [row(i + 1, x) for i, x in enumerate(items[:limit])]}
                                 for d, items in areas.items() if items], "note": PICKS_NOTE}
+    outside = [city for city, districts in index.picks.items() if set(districts) & set(areas)
+               and not any(r.get("michelin") and index.city_of.get(r.get("district")) == city for r in index.shops)]
+    if outside:
+        body["note"] += f"米其林指南沒有涵蓋{'、'.join(outside)}，這裡只依近一年寫過的作者人數排序。"
     if empty:
         body["no_picks"] = {"districts": empty, "reason": "目前沒有能確認店家的單店食記，也沒有列入推薦的米其林餐廳；"
                             "可改用 search_restaurants。"}

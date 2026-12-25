@@ -14,7 +14,7 @@ from pathlib import Path
 from . import addresses, matching, tidy
 
 PATH = Path(__file__).resolve().parent.parent / "data" / "recommend.json"
-CITIES = ("台北市", "新北市")
+CITIES = ("台北市", "新北市", "桃園市", "新竹縣市", "台中市")
 PER_DISTRICT = 10
 MAX_STARRED = 3  # 每區最多幾家星級餐廳，避免整區都是高價位
 AWARD_SCORE = {"star3": 3.0, "star2": 2.7, "star1": 2.4, "bib": 2.4, "selected": 1.5}
@@ -23,16 +23,16 @@ AUTHOR_SCORE = (0.0, 1.0, 2.3, 3.3)  # 三位以上同分
 MAX_UNWRITTEN, UNWRITTEN_FIRST = 4, 2
 MAX_POSTS = 3
 _NOT_MEAL = {"甜點", "冰品", "咖啡", "手搖飲", "茶飲", "烘焙", "酒吧", "美食街"}
-_NOT_MEAL_RE = re.compile("咖啡|coffee|caf[eé]|蛋糕|甜點|冰品|冰店|刨冰|豆花|湯圓|麻糬|紅茶|紅豆餅|手搖|千層|冰淇淋|霜淇淋|(?<!法國)麵包|玉米(?!濃湯|餅)|烘焙|伴手禮", re.I)
+_NOT_MEAL_RE = re.compile("咖啡|coffee|caf[eé]|蛋糕|甜點|冰品|冰店|刨冰|豆花|湯圓|麻糬|紅茶|紅豆餅|手搖|千層|冰淇淋|霜淇淋|粉圓|可麗餅|蛋黃酥|菱角酥|職工福利社|(?<!法國)麵包|玉米(?!濃湯|餅)|烘焙|伴手禮", re.I)
 _LIKED_RE = re.compile("(?:不|沒|零|無|免|拒)(?:會|有|曾)?(?:讓|令)?(?:人|我|你)?(?:踩雷|地雷|失望)")  # 「不踩雷」是稱讚
 _DISLIKED_RE = re.compile("難吃|失望|不推|踩雷|地雷|雷店|(?:[最很超好真太]|有夠|超級)雷(?![夢射同達])|食物中毒|不會再")
 _TRIP_RE = re.compile("[一二三兩]日遊|住宿|景點")  # 遊記順帶提到的店
 _BRACKET_RE = re.compile(r"[【\[][^】\]]*[】\]]")
 _SPLIT_RE = re.compile(r"[｜|，,。.！!？?：:；;~～\-–—－（(）)「」『』《》/／]+")
 # 店名裡不會出現、但兩篇標題都可能有的字眼
-_NOT_NAME_RE = re.compile("美食|推薦|台北|必吃|必點|菜單|老店|老字號|人氣|米其林|必比登|捷運|排隊|在地|隱藏|吃到飽|[一-鿿]區|食記|名店|小時")
+_NOT_NAME_RE = re.compile("美食|推薦|台北|桃園|新竹|台中|必吃|必點|菜單|老店|老字號|人氣|米其林|必比登|捷運|排隊|在地|隱藏|吃到飽|[一-鿿]區|食記|名店|小時|漢神|洲際|中壢|停車|時鐘|免費")
 # 同一門牌裡有很多家店的地方
-_PLACE_END_RE = re.compile("(?:站|家|夜市|市場|市集|商圈|飯店|酒店|百貨|廣場|大樓|車站)$")
+_PLACE_END_RE = re.compile("(?:站|家|夜市|市場|市集|商圈|飯店|酒店|百貨|購物中心|巨城|lalaport|廟|廣場|大樓|車站)$", re.I)
 
 
 def load(path=PATH):
@@ -68,7 +68,10 @@ def common_name(posts):
     for post in posts:
         others = [_plain(p.get("title")) for p in posts if _author(p) != _author(post)]
         for text in _starts(post.get("title")):
+            words = [m.span() for m in _NOT_NAME_RE.finditer(text.replace("臺", "台"))]
             for end in range(min(len(text), 16), 2, -1):
+                if any(a < end < b for a, b in words):  # 不切在字眼中間，否則「春水堂台中店」會剩下「春水堂台」
+                    continue
                 name = text[:end].strip()
                 if len(name) <= max(2, len(best)):
                     break
@@ -117,7 +120,7 @@ def _candidates(district, shops, posts, listed):
     for item in listed:
         words = [_plain(w) for w in item.get("match", [item["name"]])]
         shop = by_id.get(item.get("id"))
-        if not shop:  # 地圖後來才收錄的店，店名對得上就接過去，免得同一家列兩次
+        if not shop and ("id" not in item or item["id"]):  # 地圖後來才收錄的店，店名對得上就接過去，免得同一家列兩次
             same = [s for s in shops if any(matching.fold(s["name"]).startswith(matching.fold(w)[:len(matching.fold(s["name"]))])
                                             and len(matching.fold(s["name"])) >= 3 for w in words)]
             shop = same[0] if len(same) == 1 else None

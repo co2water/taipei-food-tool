@@ -45,6 +45,13 @@ class TestSimilarityAndConfidence(unittest.TestCase):
 
 
 class TestMatchItems(unittest.TestCase):
+    def test_two_character_name_needs_district(self):
+        """「新竹迎曦」是飯店，不能連到竹東的「迎曦早餐」；寫了同一區才算。"""
+        shop = {"id": "r1", "name": "迎曦早餐", "district": "竹東鎮"}
+        for district, expected in ((None, 0), ("竹東鎮", 1)):
+            matched, _ = matching.match_items([{"restaurant_name": "迎曦", "district": district}], [shop])
+            self.assertEqual(len(matched), expected, district)
+
     def test_match_and_queue(self):
         restaurants = [
             {"id": "r1", "name": "範例麻辣火鍋", "branch": "大安店", "district": "大安區"},
