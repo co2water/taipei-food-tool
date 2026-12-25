@@ -15,8 +15,8 @@ from pathlib import Path
 from . import addresses, matching, tidy
 
 PATH = Path(__file__).resolve().parent.parent / "data" / "recommend.json"
-CITIES = ("台北市", "新北市", "桃園市", "新竹縣市", "台中市", "台南市", "高雄市",
-          "宜蘭縣", "花蓮縣", "屏東縣")
+CITIES = ("台北市", "新北市", "基隆市", "桃園市", "新竹縣市", "苗栗縣", "台中市", "彰化縣", "南投縣",
+          "台南市", "高雄市", "屏東縣", "宜蘭縣", "花蓮縣")  # 頁面按鈕照這個順序，和上方的城市按鈕一致
 PER_DISTRICT = 10
 MAX_STARRED = 3  # 每區最多幾家星級餐廳，避免整區都是高價位
 AWARD_SCORE = {"star3": 3.0, "star2": 2.7, "star1": 2.4, "bib": 2.4, "selected": 1.5}
@@ -25,15 +25,17 @@ AUTHOR_SCORE = (0.0, 1.0, 2.3, 3.3)  # 三位以上同分
 MAX_UNWRITTEN, UNWRITTEN_FIRST = 4, 2
 MAX_POSTS = 3
 _NOT_MEAL = {"甜點", "冰品", "咖啡", "手搖飲", "茶飲", "烘焙", "酒吧", "美食街"}
-_NOT_MEAL_RE = re.compile("咖啡|coffee|caf[eé]|蛋糕|甜點|冰品|冰店|刨冰|豆花|湯圓|圓仔|麻糬|紅茶|紅豆餅|手搖|千層|冰淇淋|霜淇淋|粉圓|可麗餅|蛋黃酥|菱角酥|白糖粿|[番蕃]薯椪|金木犀|冰菓|綠豆[沙蒜饌]|麻花捲|職工福利社|(?<!法國)麵包|玉米(?!濃湯|餅)|烘焙|伴手禮", re.I)
+_NOT_MEAL_RE = re.compile("咖啡|coffee|caf[eé]|蛋糕|甜點|冰品|冰店|刨冰|豆花|湯圓|圓仔|麻糬|紅茶|紅豆餅|手搖|千層|冰淇淋|霜淇淋|粉圓|可麗餅|蛋黃酥|菱角酥|白糖粿|[番蕃]薯椪|金木犀|冰菓|綠豆[沙蒜饌]|麻花捲|粉粿|[剉挫銼]冰|牛奶冰|芒果冰|冰棒|泡泡冰|牛舌餅|喜餅|糕餅|職工福利社|(?<!法國)麵包|玉米(?!濃湯|餅)|烘焙|伴手禮", re.I)
 _LIKED_RE = re.compile("(?:不|沒|零|無|免|拒)(?:會|有|曾)?(?:讓|令)?(?:人|我|你)?(?:踩雷|地雷|失望)")  # 「不踩雷」是稱讚
 _DISLIKED_RE = re.compile("難吃|失望|不推|踩雷|地雷|雷店|(?:[最很超好真太]|有夠|超級)雷(?![夢射同達])|食物中毒|不會再")
-_TRIP_RE = re.compile("[一二三兩]日遊|住宿|(?<!周邊)景點(?!【)|婚宴場地")  # 遊記順帶提到的店，或寫的是場地不是吃飯；「周邊景點」「景點【店名】」是單店食記
+_TRIP_RE = re.compile("[一二三兩]日遊|住宿|花季(?:起跑|開跑|登場)|(?<!周邊)景點(?!【)|婚宴場地")  # 遊記順帶提到的店，或寫的是場地不是吃飯；「周邊景點」「景點【店名】」是單店食記
+_PROMO_RE = re.compile("(?:訂房|折扣|優惠)代?碼")  # 帶折扣碼的多半是合作文
+_NAMED_RE = re.compile("[^》]{2,24}》")  # 「店名》…景點推薦」開頭就寫明是哪家店，不是遊記
 _LIST_RE = re.compile("精選[二兩三四五六七八九十]+[家間]|[三四五六七八九十]大(?:美食|小吃|名店)")  # 一篇寫好幾家店
 _BRACKET_RE = re.compile(r"[【\[][^】\]]*[】\]]")
 _SPLIT_RE = re.compile(r"[｜|，,。.！!？?：:；;~～\-–—－（(）)「」『』《》/／]+")
 # 店名裡不會出現、但兩篇標題都可能有的字眼
-_NOT_NAME_RE = re.compile("美食|推薦|台北|桃園|新竹|台中|台南|高雄|宜蘭|花蓮|屏東|必吃|必點|菜單|老店|老字號|人氣|米其林|必比登|捷運|排隊|在地|隱藏|吃到飽|[一-鿿]區|食記|名店|小時|漢神|洲際|中壢|停車|時鐘|免費|日本牧場|直營|新光|凹子底|左營|建業新村")
+_NOT_NAME_RE = re.compile("美食|推薦|台北|桃園|新竹|台中|台南|高雄|宜蘭|花蓮|屏東|基隆|苗栗|彰化|南投|必吃|必點|菜單|老店|老字號|人氣|米其林|必比登|捷運|排隊|在地|隱藏|吃到飽|[一-鿿]區|食記|名店|小時|漢神|洲際|中壢|停車|時鐘|免費|日本牧場|直營|新光|凹子底|左營|建業新村")
 # 同一門牌裡有很多家店的地方
 _PLACE_END_RE = re.compile("(?:站|家|夜市|市場|市集|商圈|飯店|酒店|百貨|購物中心|巨城|lalaport|三井|outlet|夢時代|巨蛋|廟|廣場|大樓|車站|路|街)$", re.I)
 
@@ -53,7 +55,8 @@ def _author(post):
 
 def _counts(post):
     title = post.get("title") or ""
-    return not (post.get("sponsored") or post.get("roundup") or _TRIP_RE.search(title) or _LIST_RE.search(title)
+    trip = title.replace("景點", "") if _NAMED_RE.match(title) else title
+    return not (post.get("sponsored") or post.get("roundup") or _PROMO_RE.search(title) or _TRIP_RE.search(trip) or _LIST_RE.search(title)
                 or _DISLIKED_RE.search(_LIKED_RE.sub("", title)))
 
 
@@ -192,7 +195,7 @@ def _output(entry):
 def pick(district, shops, posts, listed=(), limit=PER_DISTRICT):
     """一個行政區的推薦，依序排好。shops、posts 是網站資料檔的格式。"""
     usable = [e for e in _candidates(district, shops, posts, listed)
-              if not (e["shop"] or {}).get("chain") and not ((e["shop"] or {}).get("info") or {}).get("status")
+              if not (e["shop"] or {}).get("chain") and not e["listed"].get("chain") and not ((e["shop"] or {}).get("info") or {}).get("status")
               and (e["posts"] or _award(e)) and _meal(e)]
     ranked = sorted(usable, key=_rank, reverse=True)
     later = [e for e in ranked if not e["posts"]][UNWRITTEN_FIRST:]
@@ -217,10 +220,13 @@ def build(payload, listed=None, cities=CITIES):
     areas = {city: payload["meta"]["cities"][city] for city in cities if city in payload["meta"]["cities"]}
     shops = {d: [] for districts in areas.values() for d in districts}
     same_name = Counter(shop["name"] for shop in payload["restaurants"])
+    tagged = Counter(shop["name"] for shop in payload["restaurants"] if shop.get("chain"))
     for shop in payload["restaurants"]:
         if shop.get("district") in shops:
             if shop.get("chain") and shop.get("michelin") and same_name[shop["name"]] == 1:
                 shop = {**shop, "chain": False}  # 地圖有品牌標籤、但全台只有這一家（甲仙的仙香飲食店）
+            elif tagged[shop["name"]] >= 3 and tagged[shop["name"]] * 2 > same_name[shop["name"]]:
+                shop = {**shop, "chain": True}  # 同名的店多半有品牌標籤，只有這一家漏標（頭份的 NU PASTA）
             shops[shop["district"]].append(shop)
     result = {}
     for city, districts in areas.items():

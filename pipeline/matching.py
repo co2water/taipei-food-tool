@@ -111,9 +111,10 @@ _LEADING_PLACE_RE = re.compile(
 
 
 def only_compared(name, title):
-    """標題只拿這家店來比較（「有贏青菜園」），寫的是別家。"""
-    before = [title[:m.start()] for m in re.finditer(re.escape(name), title)]
-    return bool(before) and all(re.search("(?:贏|不輸|勝過|打敗|超越|媲美|(?<!必)比)[「『【 ]?$", b) for b in before)
+    """標題只拿這家店來比較或指路（「有贏青菜園」「阿璋肉圓旁」），寫的是別家。"""
+    found = [(title[:m.start()], title[m.end():]) for m in re.finditer(re.escape(name), title)]
+    return bool(found) and all(re.search("(?:贏|不輸|勝過|打敗|超越|媲美|(?<!必)比)[「『【 ]?$", before)
+                               or re.match("[」』】 ]?(?:旁(?!聽)|隔壁|對面)", after) for before, after in found)
 
 
 def fold(text):

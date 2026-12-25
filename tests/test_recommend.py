@@ -170,7 +170,7 @@ class TestPostsWithoutShop(unittest.TestCase):
     def test_snacks_are_not_meals(self):
         self.assertEqual(names(posts=[post(1, "萬味福利社")], listed=[{"name": "萬味福利社"}]), ["萬味福利社"])  # 黑輪店
         for name in ("大麗士可麗餅", "阿坤黑粉圓", "啃蛋黃酥", "宏亞食品職工福利社", "阿涓白糖粿蕃薯椪", "泉捌月 金木犀專賣", "萬里香白糖粿", "阿涓蕃薯椪", "八寶彬圓仔惠",
-                     "豐春冰菓店", "北門綠豆沙牛乳大王", "正記黃家綠豆蒜", "韓老爹誠信麻花捲"):
+                     "豐春冰菓店", "北門綠豆沙牛乳大王", "正記黃家綠豆蒜", "韓老爹誠信麻花捲", "源記粉粿冰", "祥賀芒果牛奶冰", "明豐珍兔仔寮牛舌餅", "江記永安喜餅", "連珍糕餅店", "協和冰棒", "古早味剉冰", "祥賀芒果冰", "沈家泡泡冰"):
             self.assertEqual(names(posts=[post(1, name), post(2, name)], listed=[{"name": name}]), [], name)
 
     def test_wedding_venue_is_not_a_review(self):
@@ -180,12 +180,14 @@ class TestPostsWithoutShop(unittest.TestCase):
 
     def test_article_about_several_shops_is_not_a_review(self):
         shops = [shop(1, "甲小館")]
-        for title, authors in (("精選四家必吃《甲小館｜乙小館》", 0), ("老街三大美食｜甲小館、乙小館", 0), ("甲小館 菜單、停車、周邊景點", 1), ("宜蘭景點【甲小館】菜單", 1), ("景點推薦 甲小館", 0)):
+        for title, authors in (("精選四家必吃《甲小館｜乙小館》", 0), ("老街三大美食｜甲小館、乙小館", 0), ("甲小館 菜單、停車、周邊景點", 1), ("宜蘭景點【甲小館】菜單", 1), ("景點推薦 甲小館", 0),
+                               ("甲小館園區 鳶尾花季起跑！賞花、美食", 0), ("甲小館 櫻花季限定套餐", 1),
+                               ("甲小館》南投埔里景點推薦", 1), ("甲小館 獨家訂房代碼現折500元", 0)):
             picked = recommend.pick(D, [dict(shops[0], articles=[post(1, title)])], [])
             self.assertEqual(sum(x["authors"] for x in picked), authors, title)
 
     def test_county_name_is_not_a_shop_name(self):
-        for place in ("宜蘭員山", "花蓮吉安", "屏東潮州"):
+        for place in ("宜蘭員山", "花蓮吉安", "屏東潮州", "基隆七堵", "苗栗頭份", "彰化鹿港", "南投埔里"):
             posts = [post(1, f"{place} 甲家", address="台北市大安區甲路1號"), post(2, f"乙記 {place}", address="台北市大安區甲路1號")]
             self.assertEqual(names(posts=posts), [], place)
 
@@ -222,12 +224,25 @@ class TestLinking(unittest.TestCase):
         self.assertIsNone(self.find("青菜園二店 土雞", district="北投區"))  # id 是 null：不接到地圖上的同名店
         self.assertIsNone(self.find("網友盛讚「有贏青菜園，三菜一湯」", district="北投區"))
 
+    def test_next_door_is_another_shop(self):
+        self.assertIsNone(self.find("素食麵 青菜園旁 早餐", district="北投區"))
+        self.assertEqual(self.find("青菜園 市場旁", district="北投區"), "node-2")
+        listed = [{"name": "乙麵", "id": "node-1", "chain": True}]
+        self.assertEqual(names(shops=[shop(1, "乙麵", [post(1, "乙麵")])], listed=listed), [])  # 人工標記的連鎖店
+
     def test_raised_price(self):
         self.assertEqual(prices.extract("午餐Buffet｜從690元漲到1200元", "一人 690 元")["amount"], 1200)
         self.assertIsNone(prices.raised("從 5 家漲到 10 家"))
 
 
 class TestCities(unittest.TestCase):
+    def test_untagged_branch_of_a_chain(self):
+        """地圖上同名的店有 3 家以上標了品牌，漏標的那家也當成連鎖；只有 2 家、或多數沒標（同名的獨立店）時不算。"""
+        for tagged, plain, expected in ((3, 0, []), (2, 0, ["甲麵"]), (3, 5, ["甲麵"])):
+            shops = [dict(shop(i, "甲麵"), district="板橋區", chain=True) for i in range(2, 2 + tagged)] + [dict(shop(i, "甲麵"), district="板橋區") for i in range(20, 20 + plain)]
+            payload = {"meta": {"cities": {"台北市": [D]}}, "restaurants": shops + [shop(1, "甲麵", [post(1, "甲麵")])], "latest_posts": []}
+            self.assertEqual([x["name"] for x in recommend.build(payload, {})["台北市"][D]], expected)
+
     def test_post_without_district_stays_in_its_city(self):
         posts = [dict(post(1, "[食記] 新北 甲小館"), district=None, city="新北市"), dict(post(2, "乙小館"), district=None, city=None)]
         payload = {"meta": {"cities": {"台北市": [D], "新北市": ["板橋區"]}}, "restaurants": [], "latest_posts": posts}
@@ -241,7 +256,7 @@ class TestListedFile(unittest.TestCase):
     def test_valid(self):
         listed = recommend.load()["districts"]
         covered = {d for d in ALL_DISTRICTS if CITIES[city_of(d)]["name"] in recommend.CITIES}
-        self.assertEqual(len(covered), 12 + 29 + 13 + 16 + 29 + 37 + 38 + 12 + 13 + 33)
+        self.assertEqual(len(covered), 12 + 29 + 13 + 16 + 29 + 37 + 38 + 12 + 13 + 33 + 7 + 18 + 26 + 13)
         self.assertEqual(covered - set(listed), {"平溪區", "烏來區", "石碇區", "石門區", "香山區", "竹東鎮", "橫山鄉",
                                                  "北埔鄉", "寶山鄉", "尖石鄉", "台中大安區",
                                                  "左鎮區", "楠西區", "南化區", "關廟區", "龍崎區", "官田區", "西港區", "將軍區",
@@ -250,12 +265,15 @@ class TestListedFile(unittest.TestCase):
                                                  "六龜區", "內門區", "杉林區", "甲仙區", "桃源區", "那瑪夏區", "茂林區", "茄萣區",
                                                  "南澳鄉", "富里鄉", "秀林鄉", "萬榮鄉", "卓溪鄉", "麟洛鄉", "九如鄉", "鹽埔鄉",
                                                  "高樹鄉", "新埤鄉", "崁頂鄉", "南州鄉", "佳冬鄉", "滿州鄉", "瑪家鄉", "泰武鄉",
-                                                 "來義鄉", "春日鄉", "獅子鄉", "牡丹鄉"})  # 還沒有要核對的店名
+                                                 "來義鄉", "春日鄉", "獅子鄉", "牡丹鄉",
+                                                 "暖暖區", "卓蘭鎮", "西湖鄉", "泰安鄉", "伸港鄉", "線西鄉", "福興鄉", "埔心鄉",
+                                                 "埔鹽鄉", "大城鄉", "芳苑鄉", "竹塘鄉", "社頭鄉", "二水鄉", "埤頭鄉", "溪州鄉",
+                                                 "集集鎮", "中寮鄉", "信義鄉"})  # 還沒有要核對的店名
         self.assertLessEqual(set(listed), covered)
         for district, items in listed.items():
             self.assertEqual(len({i["name"] for i in items}), len(items), district)
             for item in items:
-                self.assertLessEqual(set(item), {"name", "id", "match", "kind", "address", "note", "closed"}, item)
+                self.assertLessEqual(set(item), {"name", "id", "match", "kind", "address", "note", "closed", "chain"}, item)
                 self.assertTrue(all(len(w) >= 2 for w in item.get("match", [item["name"]])), item)
 
 
