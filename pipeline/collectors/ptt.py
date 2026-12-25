@@ -52,7 +52,7 @@ def date_from_url(url):
 
 def title_category(title):
     """從標題開頭的 [分類] 取出分類，沒有則回傳 None。"""
-    match = re.match(r"\s*\[([^\]]+)\]", title or "")
+    match = re.match(r"\s*(?:Fw:\s*)?\[([^\]]+)\]", title or "")
     return match.group(1).strip() if match else None
 
 

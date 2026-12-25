@@ -33,7 +33,7 @@ const state = {
   here: null, hereMark: null,  // 使用者位置只留在記憶體，不儲存
   locating: false, sort: "score", sortBefore: "score",  // sort 是目前套用的排序；sortBefore 是開啟「附近」前的
   cityOf: new Map(),  // 行政區 -> 市名，來自 meta.cities
-  picks: {}, postByUrl: new Map(),  // 各區推薦：行政區 -> 依序的店；食記網址 -> 食記
+  picks: {}, postByUrl: new Map(),  // 各區推薦：市 -> 行政區 -> 依序的店；食記網址 -> 食記
   city: "", districts: [],  // 目前切換到的市（空字串是全部）；districts 是 [行政區, 店數]，依店數排序
 };
 /* 地區選單的值可以是縣市名（台北市、新竹縣市）或行政區 */
@@ -141,6 +141,7 @@ function readUrl() {
     else if (value !== "near" && [...$(id).options].some((o) => o.value === value)) $(id).value = value;
   });
   const view = params.get("view");
+  if (view === "picks" && hasPicks() && !$("district").value) pickCity();
   if (VIEWS.includes(view) && (view !== "picks" || hasPicks())) setView(view);
 }
 const notice = (text) => { $("notice").textContent = text; };
@@ -209,24 +210,31 @@ function locate() {
 
 /* ---------- 各區推薦 ---------- */
 /* 名次由 pipeline/recommend.py 每天算好；這裡只負責顯示。沿用地區選單，網址與分享就不必另外處理 */
-const PICKS_CITY = "台北市";
 const hasPicks = () => Object.keys(state.picks).length > 0;
+const shortCity = (city) => city.replace(/市$/, "");
+/* 目前選的地區在哪個有推薦的市；沒選地區或選了其他縣市時是空字串 */
+function picksCity() {
+  const place = $("district").value;
+  const city = place in state.picks ? place : state.cityOf.get(place);
+  return city in state.picks ? city : "";
+}
 /* 推薦只分行政區；用了其他條件就是要找店，回到列表 */
 function picksFit() {
-  const place = $("district").value;
-  return (!place || place === PICKS_CITY || place in state.picks) && !$("search").value.trim() && !$("fav-only").checked
+  return picksCity() && !$("search").value.trim() && !$("fav-only").checked
     && !$("posts-only").checked && !["cuisine", "price", "michelin"].some((id) => $(id).value);
+}
+/* 還沒選到有推薦的市就用第一個；離開推薦時會留在這個市 */
+function pickCity() {
+  $("district").value = "";
+  state.city = Object.keys(state.picks)[0];
+  fillDistricts();
+  $("district").value = state.city;
+  renderSide();
 }
 function openPicks() {
   ["search", "cuisine", "price", "michelin"].forEach((id) => { $(id).value = ""; });
   ["fav-only", "posts-only"].forEach((id) => { $(id).checked = false; });
-  if (!($("district").value in state.picks)) {  // 離開推薦時留在台北市
-    $("district").value = "";
-    state.city = PICKS_CITY;
-    fillDistricts();
-    $("district").value = PICKS_CITY;
-    renderSide();
-  }
+  if (!picksCity()) pickCity();
   setView("picks");
   applyFilters();
 }
@@ -255,14 +263,28 @@ function pickGroup([district, items]) {
     <p class="shop-foot"><button type="button" class="text-button" data-place="${esc(district)}" aria-label="看${esc(district)}推薦的 ${items.length} 家">看 ${items.length} 家</button></p></li>`;
 }
 function renderPicks() {
-  const place = $("district").value in state.picks ? $("district").value : "";
-  const items = place ? state.picks[place] : Object.entries(state.picks);
-  $("picks-title").textContent = place ? `${place}推薦 ${items.length} 家` : `台北市 ${items.length} 區推薦`;
+  const city = picksCity();
+  const areas = state.picks[city];
+  const place = $("district").value in areas ? $("district").value : "";
+  const listed = Object.keys(areas).filter((d) => areas[d].length);
+  const none = Object.keys(areas).filter((d) => !areas[d].length);
+  const items = place ? areas[place] : listed.map((d) => [d, areas[d]]);
+  const total = listed.reduce((n, d) => n + areas[d].length, 0);
+  $("picks-title").textContent = place ? (items.length ? `${place}推薦 ${items.length} 家` : `${place}目前沒有推薦`) : `${city} ${items.length} 區推薦`;
+  $("picks-none").hidden = place ? items.length >= 10 : !none.length;
+  $("picks-none").textContent = place ? `${!items.length ? "目前沒有能確認店家的單店食記，也沒有列入推薦的米其林餐廳。" : "有依據、也能確認店家的店不足 10 家時就少列，不湊數。"}`
+    : `共 ${num(total)} 家。${none.join("、")}目前沒有能確認店家的單店食記，也沒有列入推薦的米其林餐廳，所以沒有列出。`;
   $("picks-note").textContent = `${place ? "" : "這裡先列每區前 5 家。"}依米其林獎項${state.meta.michelin ? `（${state.meta.michelin.year} 指南）` : ""}與近一年寫過的作者人數排序，不是評分，本站也沒有試吃。星級餐廳每區最多 3 家；近一年沒人寫過的米其林餐廳，第 3 家起排在有兩位作者寫過的店之後。地圖標示為連鎖品牌的店、咖啡店、甜點店與疑似業配的食記不列入。每天重新計算，出發前請向店家確認。`;
-  $("picks-places").querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.place === place)));
-  $("picks-list").innerHTML = `<ol class="picks">${items.map(place ? pickCard : pickGroup).join("")}</ol>`;
+  const shown = place && !listed.includes(place) ? place : "";  // 沒有推薦的區平常不列，選到時才補上
+  if ($("picks-places").dataset.for !== city + shown) {
+    $("picks-places").dataset.for = city + shown;
+    $("picks-places").innerHTML = [...Object.keys(state.picks), ...listed, ...(shown ? [shown] : [])].map((d) =>
+      `<button type="button" data-place="${esc(d)}">${esc(d)}</button>`).join("");
+  }
+  $("picks-places").querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.place === (place || city))));
+  $("picks-list").innerHTML = items.length && `<ol class="picks">${items.map(place ? pickCard : pickGroup).join("")}</ol>` || "";
   $("status").textContent = "";
-  $("picks-back").textContent = `看${place || $("district").value}全部店家`;
+  $("picks-back").textContent = `看${place || city}全部店家`;
   $("to-map").hidden = $("reset").hidden = true;
   $("share").hidden = false;
 }
@@ -603,6 +625,7 @@ function syncCity() {
   const value = $("district").value;
   const city = value in (state.meta.cities || {}) ? value : cityText(value);
   $("cities").querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.city === city)));
+  if (hasPicks()) $("to-picks").textContent = `${city in state.picks ? shortCity(city) : Object.keys(state.picks).map(shortCity).join("、")}各區推薦餐廳`;
   if (city === state.city) return;
   state.city = city;
   // 正在用鍵盤逐項選地區時不縮短選單，否則按到台北市就到不了其他縣市
@@ -653,7 +676,7 @@ async function init() {
   }
   Object.entries(state.meta.cities || {}).forEach(([city, districts]) => districts.forEach((d) => state.cityOf.set(d, city)));
   state.shops.forEach((r) => { r._city = cityText(r.district); });
-  state.picks = Object.fromEntries(Object.entries((data.recommendations || {})[PICKS_CITY] || {}).filter(([, items]) => items.length));
+  state.picks = Object.fromEntries(Object.entries(data.recommendations || {}).filter(([, areas]) => Object.values(areas).some((items) => items.length)));
   state.latest.forEach((p) => { state.postByUrl.set(p.url, p); p._text = fold([p.title, p.city, p.address, p.source, p.author].join(" ")); });
   const collator = new Intl.Collator("zh-Hant-TW");
   [...state.shops].sort((a, b) => collator.compare(a.name, b.name)).forEach((r, i) => { r._order = i; });
@@ -666,8 +689,6 @@ async function init() {
   ].filter(Boolean).map((part) => `<span>${esc(part)}</span>`).join(" · ");
   if ($("sort").value === "near") $("sort").value = "score";  // 有些瀏覽器重新整理時會還原選單
   $("to-picks").hidden = !hasPicks();
-  $("picks-places").innerHTML = ["", ...Object.keys(state.picks)].map((d) =>
-    `<button type="button" data-place="${esc(d)}" aria-pressed="false">${esc(d) || "全部"}</button>`).join("");
   fillFilters(); readUrl(); applyFilters(); renderSide(); keyStatus();
 
   let timer;
@@ -687,7 +708,14 @@ async function init() {
   $("picks").addEventListener("click", (e) => {
     const button = e.target.closest("button[data-place]");
     if (!button) return;
-    $("district").value = button.dataset.place || PICKS_CITY;
+    const place = button.dataset.place;
+    const city = place in state.picks ? place : state.cityOf.get(place);
+    if (city !== state.city) {  // 選單只列目前這個市的行政區，換市要先重填
+      state.city = city;
+      fillDistricts();
+      renderSide();
+    }
+    $("district").value = place;
     applyFilters();
     if (button.isConnected) return;
     $("picks-places").querySelector('[aria-pressed="true"]').focus({ preventScroll: true });

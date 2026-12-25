@@ -41,7 +41,7 @@
     <button type="button" data-city="花蓮縣" aria-pressed="false" disabled>花蓮</button>
     <button type="button" data-city="台東縣" aria-pressed="false" disabled>台東</button>
   </div>
-  <button id="to-picks" type="button" class="to-picks" aria-pressed="false" hidden>台北各區推薦餐廳</button>
+  <button id="to-picks" type="button" class="to-picks" aria-pressed="false" hidden>各區推薦餐廳</button>
 </header>
 
 <form class="controls" id="controls" role="search" aria-label="搜尋與篩選">
@@ -90,8 +90,9 @@
     <p id="notice" class="note notice" role="status"></p>
     <section id="picks" aria-labelledby="picks-title" hidden>
       <h2 id="picks-title"></h2>
+      <p id="picks-none" hidden></p>
       <p id="picks-note" class="note"></p>
-      <div id="picks-places" class="places" role="group" aria-label="切換行政區"></div>
+      <div id="picks-places" class="places" role="group" aria-label="切換市與行政區"></div>
       <div id="picks-list"></div>
     </section>
     <ul id="shops" class="shops"></ul>

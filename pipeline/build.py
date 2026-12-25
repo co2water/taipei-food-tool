@@ -228,9 +228,10 @@ def build(seed_path, feed, out_path, queue_path, today=None, osm_pois=None,
             for i in sorted(ptt_items + blog_items, key=lambda i: i.get("date") or "", reverse=True)]
         output["restaurants"] = [tidy.compact(r) for r in restaurants]
         output["recommendations"] = recommend.build(output)
-        for district, picks in output["recommendations"].get(recommend.CITY, {}).items():
-            if len(picks) < recommend.PER_DISTRICT:
-                print(f"各區推薦：{district}只有 {len(picks)} 家有依據", file=sys.stderr)
+        for city, areas in output["recommendations"].items():
+            short = [f"{d} {len(picks)}" for d, picks in areas.items() if len(picks) < recommend.PER_DISTRICT]
+            if short:
+                print(f"各區推薦：{city}未滿 {recommend.PER_DISTRICT} 家的區：{'、'.join(short)}", file=sys.stderr)
         indent = None
     out_path = Path(out_path)
     out_path.parent.mkdir(parents=True, exist_ok=True)

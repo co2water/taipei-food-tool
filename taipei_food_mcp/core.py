@@ -367,13 +367,14 @@ def get_restaurant(store, restaurant_id):
                      note="營業時間是 OpenStreetMap 格式（Mo=週一…Su=週日），可能過時；沒寫星期代表來源未說明公休日；有 checked 的店是在該日期對照來源查證的。出發前請向店家確認。")
 
 
+MAX_PICK_ROWS = 50  # 一次回好幾區時的總家數上限，再多會超過用戶端能收的長度
 PICKS_NOTE = ("排序依米其林獎項與近一年寫過的作者人數，不是評分，本站也沒有試吃；星級每區最多 3 家，"
               "近一年沒人寫過的米其林餐廳每區最多 4 家，第 3 家起排在有兩位作者寫過的店之後。地圖標示為連鎖品牌的店、咖啡店、"
               "甜點店與疑似業配的食記不列入。review_authors 是 0 的店只依米其林列入，是 1 的店依據較少。出發前請向店家確認。")
 
 
 def recommend_restaurants(store, district=None, limit=None):
-    """各區推薦；沒給行政區或給整個市時，每區只列前幾家。"""
+    """各區推薦；一次回好幾區時每區只列前幾家，總數不超過 MAX_PICK_ROWS。"""
     index = store.index()
     if not index.picks:
         raise FoodError("目前的資料沒有各區推薦，請改用 search_restaurants。")
@@ -383,7 +384,10 @@ def recommend_restaurants(store, district=None, limit=None):
     if not areas:
         raise FoodError(f"各區推薦目前只有{'、'.join(index.picks)}，沒有「{district}」。"
                         "可改用 search_restaurants（with_reviews_only 或 michelin）。")
+    empty = [d for d, items in areas.items() if not items]
     limit = max(1, min(10, int(limit))) if limit is not None else 10 if len(areas) == 1 else 3
+    if len(areas) > 1:
+        limit = min(limit, max(1, MAX_PICK_ROWS // max(1, len(areas) - len(empty))))
     posts = {p["url"]: p for p in index.posts}
 
     def row(rank, item):
@@ -408,9 +412,12 @@ def recommend_restaurants(store, district=None, limit=None):
         return out
 
     body = {"recommendations": [{"district": d, "restaurants": [row(i + 1, x) for i, x in enumerate(items[:limit])]}
-                                for d, items in areas.items()], "note": PICKS_NOTE}
+                                for d, items in areas.items() if items], "note": PICKS_NOTE}
+    if empty:
+        body["no_picks"] = {"districts": empty, "reason": "目前沒有能確認店家的單店食記，也沒有列入推薦的米其林餐廳；"
+                            "可改用 search_restaurants。"}
     if len(areas) > 1 and limit < 10:
-        body["hint"] = f"每區只列前 {limit} 家；給 district 可看該區完整推薦。"
+        body["hint"] = f"一次列好幾區時每區只列前 {limit} 家（回覆長度有限）；給 district 可看該區完整推薦。"
     return _envelope(store, index, **body)
 
 

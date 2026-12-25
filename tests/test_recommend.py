@@ -1,5 +1,6 @@
 """各區推薦：依據、名額、食記對店家、輸出欄位。全部離線。"""
 import unittest
+from unittest import mock
 
 from pipeline import locate, prices, recommend
 from pipeline.cities import CITIES
@@ -51,6 +52,17 @@ class TestPick(unittest.TestCase):
         shops = [shop(1, "甲小館", [post(1, "甲小館 不踩雷")]), shop(2, "乙小館", [post(2, "乙小館 從沒讓人失望")]),
                  shop(3, "丙小館", [post(3, "丙小館 令人失望")])]
         self.assertEqual(sorted(names(shops)), ["乙小館", "甲小館"])
+
+    def test_complaint_wording(self):
+        bad = ["最雷的慶生體驗", "超級雷", "有夠雷", "太雷了"]
+        good = ["超雷射切割招牌", "好雷同的兩家", "薩爾瓦多 雷夢"]
+        for n, words in enumerate(bad + good):
+            with self.subTest(words):
+                self.assertEqual(bool(names([shop(1, "甲小館", [post(n, f"甲小館 {words}")])])), words in good)
+
+    def test_meal_wording(self):
+        shops = [shop(1, "越南法國麵包", [post(1, "越南法國麵包")]), shop(2, "巷口麵包", [post(2, "巷口麵包")]), shop(3, "烤玉米", [post(3, "烤玉米")])]
+        self.assertEqual(names(shops), ["越南法國麵包"])
 
     def test_award_only_after_two_authors(self):
         shops = [shop(n, f"指南{n}館", award="bib") for n in range(1, 5)] + [shop(5, "熱門館", [post(1, "x"), post(2, "x")])]
@@ -139,10 +151,23 @@ class TestLinking(unittest.TestCase):
         self.assertIsNone(prices.raised("從 5 家漲到 10 家"))
 
 
+class TestCities(unittest.TestCase):
+    def test_post_without_district_stays_in_its_city(self):
+        posts = [dict(post(1, "[食記] 新北 甲小館"), district=None, city="新北市"), dict(post(2, "乙小館"), district=None, city=None)]
+        payload = {"meta": {"cities": {"台北市": [D], "新北市": ["板橋區"]}}, "restaurants": [], "latest_posts": posts}
+        listed = {d: [{"name": "甲小館"}, {"name": "乙小館"}] for d in (D, "板橋區")}
+        got = recommend.build(payload, listed)
+        self.assertEqual(got["台北市"][D], [])
+        self.assertEqual([x["name"] for x in got["新北市"]["板橋區"]], ["甲小館"])
+
+
 class TestListedFile(unittest.TestCase):
     def test_valid(self):
         listed = recommend.load()["districts"]
-        self.assertEqual(set(listed), set(CITIES["taipei"]["areas"]["台北市"]))
+        areas = {c: ds for region in CITIES.values() for c, ds in region["areas"].items()}
+        covered = {d for city in recommend.CITIES for d in areas[city]}
+        self.assertEqual(covered - set(listed), {"平溪區", "烏來區", "石碇區", "石門區"})  # 還沒有要核對的店名
+        self.assertLessEqual(set(listed), covered)
         for district, items in listed.items():
             self.assertEqual(len({i["name"] for i in items}), len(items), district)
             for item in items:
@@ -162,9 +187,21 @@ class TestTool(unittest.TestCase):
         rows = out["recommendations"][0]["restaurants"]
         self.assertEqual([(r["rank"], r["name"], r["review_authors"]) for r in rows], [(1, "甲小館", 1), (2, "阿水食堂", 2)])
         self.assertEqual((rows[0]["id"], rows[1]["on_map"], len(rows[1]["reviews"])), ("node-1", False, 2))
-        self.assertEqual(len(core.recommend_restaurants(store, "台北市")["recommendations"]), 2)
+        self.assertEqual(len(core.recommend_restaurants(store, "台北市")["recommendations"]), 1)  # 信義區沒有推薦
         with self.assertRaisesRegex(core.FoodError, "只有台北市"):
             core.recommend_restaurants(store, "台中市")
+        # 新北：沒有依據的區列在 no_picks；一次列好幾區時總數有上限
+        payload["meta"]["cities"]["新北市"] = ["板橋區", "土城區"]
+        payload["latest_posts"] += [dict(post(n, f"第{n}小館"), district="板橋區", city="新北市") for n in range(10, 16)]
+        payload["recommendations"] = recommend.build(payload, {"板橋區": [{"name": f"第{n}小館"} for n in range(10, 16)]})
+        store.index = lambda index=core.Index(payload): index
+        count = lambda out: {r["district"]: len(r["restaurants"]) for r in out["recommendations"]}
+        out = core.recommend_restaurants(store, "新北市")
+        self.assertEqual((count(out), out["no_picks"]["districts"]), ({"板橋區": 3}, ["土城區"]))
+        with mock.patch.object(core, "MAX_PICK_ROWS", 4):  # 兩區共 4 家，每區最多 2 家
+            self.assertEqual(count(core.recommend_restaurants(store, limit=10)), {D: 1, "板橋區": 2})
+        self.assertEqual(count(core.recommend_restaurants(store, "板橋區")), {"板橋區": 6})
+        self.assertEqual(core.recommend_restaurants(store, "土城區")["recommendations"], [])
         payload.pop("recommendations")
         store.index = lambda index=core.Index(payload): index
         with self.assertRaises(core.FoodError):

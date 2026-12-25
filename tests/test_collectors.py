@@ -16,6 +16,7 @@ class TestPtt(unittest.TestCase):
     def test_category_filter(self):
         self.assertTrue(ptt.is_food_review("[食記] 某店"))
         self.assertTrue(ptt.is_food_review("[心得] 某店"))
+        self.assertTrue(ptt.is_food_review("Fw: [食記] 某店"))
         self.assertFalse(ptt.is_food_review("[請益] 推薦火鍋"))
         self.assertTrue(ptt.is_question("[請益] 推薦火鍋"))
 

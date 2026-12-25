@@ -14,7 +14,7 @@ from pathlib import Path
 from . import addresses, matching, tidy
 
 PATH = Path(__file__).resolve().parent.parent / "data" / "recommend.json"
-CITY = "台北市"
+CITIES = ("台北市", "新北市")
 PER_DISTRICT = 10
 MAX_STARRED = 3  # 每區最多幾家星級餐廳，避免整區都是高價位
 AWARD_SCORE = {"star3": 3.0, "star2": 2.7, "star1": 2.4, "bib": 2.4, "selected": 1.5}
@@ -23,9 +23,9 @@ AUTHOR_SCORE = (0.0, 1.0, 2.3, 3.3)  # 三位以上同分
 MAX_UNWRITTEN, UNWRITTEN_FIRST = 4, 2
 MAX_POSTS = 3
 _NOT_MEAL = {"甜點", "冰品", "咖啡", "手搖飲", "茶飲", "烘焙", "酒吧", "美食街"}
-_NOT_MEAL_RE = re.compile("咖啡|coffee|caf[eé]|蛋糕|甜點|冰品|冰店|刨冰|豆花|湯圓|麻糬|紅茶|紅豆餅|手搖|千層|冰淇淋|霜淇淋|麵包|烘焙|伴手禮", re.I)
+_NOT_MEAL_RE = re.compile("咖啡|coffee|caf[eé]|蛋糕|甜點|冰品|冰店|刨冰|豆花|湯圓|麻糬|紅茶|紅豆餅|手搖|千層|冰淇淋|霜淇淋|(?<!法國)麵包|玉米(?!濃湯|餅)|烘焙|伴手禮", re.I)
 _LIKED_RE = re.compile("(?:不|沒|零|無|免|拒)(?:會|有|曾)?(?:讓|令)?(?:人|我|你)?(?:踩雷|地雷|失望)")  # 「不踩雷」是稱讚
-_DISLIKED_RE = re.compile("難吃|失望|不推|踩雷|地雷|雷店|食物中毒|不會再")
+_DISLIKED_RE = re.compile("難吃|失望|不推|踩雷|地雷|雷店|(?:[最很超好真太]|有夠|超級)雷(?![夢射同達])|食物中毒|不會再")
 _TRIP_RE = re.compile("[一二三兩]日遊|住宿|景點")  # 遊記順帶提到的店
 _BRACKET_RE = re.compile(r"[【\[][^】\]]*[】\]]")
 _SPLIT_RE = re.compile(r"[｜|，,。.！!？?：:；;~～\-–—－（(）)「」『』《》/／]+")
@@ -200,18 +200,20 @@ def pick(district, shops, posts, listed=(), limit=PER_DISTRICT):
     return chosen
 
 
-def build(payload, listed=None, city=CITY):
+def build(payload, listed=None, cities=CITIES):
     """回傳 {市: {行政區: [推薦]}}；payload 是要寫給網站的整份資料。"""
     listed = load()["districts"] if listed is None else listed
-    districts = payload["meta"]["cities"][city]
-    shops = {d: [] for d in districts}
+    areas = {city: payload["meta"]["cities"][city] for city in cities if city in payload["meta"]["cities"]}
+    shops = {d: [] for districts in areas.values() for d in districts}
     for shop in payload["restaurants"]:
         if shop.get("district") in shops:
             shops[shop["district"]].append(shop)
     result = {}
-    for district in districts:
-        # 標題沒寫區的（「台北煲仔飯 賀加小吃店」）也給人工核對過的店名比對
-        posts = [p for p in payload["latest_posts"] if p.get("district") == district
-                 or not p.get("district") and p.get("city") in (city, None)]
-        result[district] = pick(district, shops[district], posts, listed.get(district, ()))
-    return {city: result}
+    for city, districts in areas.items():
+        result[city] = {}
+        for district in districts:
+            # 標題沒寫區的（「台北煲仔飯 賀加小吃店」）也給人工核對過的店名比對
+            posts = [p for p in payload["latest_posts"] if p.get("district") == district
+                     or not p.get("district") and p.get("city") == city]
+            result[city][district] = pick(district, shops[district], posts, listed.get(district, ()))
+    return result

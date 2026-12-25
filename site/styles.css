@@ -153,6 +153,7 @@ dd .award { font-size: 17px; }
 .layout[data-view="picks"] .shops, .layout[data-view="picks"] .more, .layout[data-view="picks"] aside, .layout[data-view="picks"] #status { display: none; }
 #picks { scroll-margin-top: 80px; }
 #picks > h2 { font-size: 34px; line-height: 1.2; }
+#picks-none { max-width: 46em; margin-top: 8px; font-size: 15px; }
 #picks > .note { max-width: 46em; margin-top: 8px; }
 .places { display: flex; flex-wrap: wrap; gap: 8px; margin: 20px 0; }
 .places button { min-height: 44px; padding: 8px 16px; border: 1px solid var(--control-line); background: var(--chip); color: var(--ink); font-size: 15px; }

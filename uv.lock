@@ -1053,7 +1053,7 @@ wheels = [
 
 [[package]]
 name = "taipei-food-mcp"
-version = "0.12.0"
+version = "0.13.0"
 source = { editable = "." }
 dependencies = [
     { name = "mcp" },

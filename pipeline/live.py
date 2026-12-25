@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import http.client
 import json
+import re
 import sys
 import xml.etree.ElementTree as ET
 import zlib
@@ -129,7 +130,9 @@ def collect_ptt(cache_dir, today=None, fetch=ptt.fetch_board_search,
     kept = sorted((p for p in posts.values() if (p["date"] or "") >= oldest),
                   key=lambda p: p["date"], reverse=True)
     _write(path, {"fetched_at": fetched_at, "complete": complete, "posts": kept})
-    return [dict(p) for p in kept if p["is_review"]], fetched_at
+    # 轉錄到本板的食記標題是「Fw: [食記] …」；舊快取裡的 is_review 是 False，所以重新判斷
+    return [dict(p, title=re.sub(r"^\s*Fw:\s*", "", p["title"])) for p in kept
+            if p["is_review"] or ptt.is_food_review(p["title"])], fetched_at
 
 
 def collect_ptt_all(cache_dir, today=None, fetch=ptt.fetch_board_search, queries=PTT_QUERIES):
