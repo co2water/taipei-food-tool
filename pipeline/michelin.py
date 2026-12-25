@@ -59,7 +59,8 @@ def apply(restaurants, guide):
         else:
             _tag(shop, entry, year)
     for entry in pending:
-        shop = _near_same_name(restaurants, entry)
+        # osm 寫 null：附近的同名店是別的分店，不要併
+        shop = _near_same_name(restaurants, entry) if entry.get("osm", "") is not None else None
         if shop is None:
             shop = _new_shop(entry)
             restaurants.append(shop)

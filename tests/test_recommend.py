@@ -137,12 +137,36 @@ class TestPostsWithoutShop(unittest.TestCase):
 
     def test_name_is_not_cut_inside_a_word(self):
         for a, b, name in (("春水堂台中店 珍奶", "台中｜春水堂台中店", "春水堂"), ("饗厚牛排桃園店 自助吧", "饗厚牛排桃園店", "饗厚牛排"),
-                           ("LaLaport台中店 高木食堂", "LaLaport台中店 天堂自助", None), ("全年免費停車 甲店", "全年免費停車 乙店", None)):
+                           ("LaLaport台中店 高木食堂", "LaLaport台中店 天堂自助", None), ("全年免費停車 甲店", "全年免費停車 乙店", None),
+                           ("海安路 甲燒肉", "海安路 乙火鍋", None), ("高雄夢時代 甲鰻魚", "高雄夢時代 乙台菜", None),
+                           ("台南三井 甲鰻屋", "台南三井 乙韓食", None), ("新樂街 甲麵", "新樂街 乙咖哩", None),
+                           ("南紡夢時代 甲", "南紡夢時代 乙", None), ("林口三井 甲", "林口三井 乙", None), ("左營巨蛋 甲燒肉", "左營巨蛋 乙火鍋", None),
+                           ("三井OUTLET 甲鰻屋", "三井OUTLET 乙韓食", None), ("新光三越左營店 甲拉麵", "新光三越左營店 乙壽司", None),
+                           ("甲燒肉台南店 自助吧", "甲燒肉台南店", "甲燒肉"), ("甲燒肉高雄店 自助吧", "甲燒肉高雄店", "甲燒肉")):
             self.assertEqual(recommend.common_name([post(1, a), post(2, b)]), name)
+
+    def test_single_awarded_shop_with_brand_tag_is_not_a_chain(self):
+        def run(*shops):
+            payload = {"meta": {"cities": {"台北市": [D]}}, "restaurants": list(shops), "latest_posts": []}
+            return [e["name"] for e in recommend.build(payload, {})["台北市"].get(D, [])]
+        one, two = dict(shop(1, "仙香飲食店", award="selected"), chain=True), dict(shop(2, "仙香飲食店"), chain=True)
+        self.assertEqual(run(one), ["仙香飲食店"])
+        self.assertEqual(run(one, two), [])
+        self.assertEqual(run(two), [])
+
+    def test_closed_shop_keeps_its_posts(self):
+        posts = [post(1, "新村牧場燒肉 開幕", address="台北市大安區甲路1號"), post(2, "新村牧場燒肉 菜單", address="台北市大安區甲路1號")]
+        self.assertEqual(names(posts=posts), ["新村牧場燒肉"])
+        self.assertEqual(names(posts=posts, listed=[{"name": "新村牧場燒肉", "closed": True}]), [])
+
+    def test_listed_kind_overrides_map_cuisine(self):
+        cafe = dict(shop(1, "瑪莎園", [post(1, "瑪莎園景觀餐廳")]), cuisine=["咖啡"])
+        self.assertEqual(names(shops=[cafe]), [])
+        self.assertEqual(names(shops=[cafe], listed=[{"name": "瑪莎園", "id": "node-1", "kind": "景觀餐廳"}]), ["瑪莎園"])
 
     def test_snacks_are_not_meals(self):
         self.assertEqual(names(posts=[post(1, "萬味福利社")], listed=[{"name": "萬味福利社"}]), ["萬味福利社"])  # 黑輪店
-        for name in ("大麗士可麗餅", "阿坤黑粉圓", "啃蛋黃酥", "宏亞食品職工福利社"):
+        for name in ("大麗士可麗餅", "阿坤黑粉圓", "啃蛋黃酥", "宏亞食品職工福利社", "阿涓白糖粿蕃薯椪", "泉捌月 金木犀專賣", "萬里香白糖粿", "阿涓蕃薯椪", "八寶彬圓仔惠"):
             self.assertEqual(names(posts=[post(1, name), post(2, name)], listed=[{"name": name}]), [], name)
 
     def test_listed_name_joins_shop(self):
@@ -197,14 +221,18 @@ class TestListedFile(unittest.TestCase):
     def test_valid(self):
         listed = recommend.load()["districts"]
         covered = {d for d in ALL_DISTRICTS if CITIES[city_of(d)]["name"] in recommend.CITIES}
-        self.assertEqual(len(covered), 12 + 29 + 13 + 16 + 29)
+        self.assertEqual(len(covered), 12 + 29 + 13 + 16 + 29 + 37 + 38)
         self.assertEqual(covered - set(listed), {"平溪區", "烏來區", "石碇區", "石門區", "香山區", "竹東鎮", "橫山鄉",
-                                                 "北埔鄉", "寶山鄉", "尖石鄉", "台中大安區"})  # 還沒有要核對的店名
+                                                 "北埔鄉", "寶山鄉", "尖石鄉", "台中大安區",
+                                                 "左鎮區", "楠西區", "南化區", "關廟區", "龍崎區", "官田區", "西港區", "將軍區",
+                                                 "北門區", "後壁區", "東山區", "下營區", "柳營區", "大內區", "山上區", "新市區",
+                                                 "旗津區", "路竹區", "燕巢區", "梓官區", "彌陀區", "永安區", "湖內區", "林園區",
+                                                 "六龜區", "內門區", "杉林區", "甲仙區", "桃源區", "那瑪夏區", "茂林區", "茄萣區"})  # 還沒有要核對的店名
         self.assertLessEqual(set(listed), covered)
         for district, items in listed.items():
             self.assertEqual(len({i["name"] for i in items}), len(items), district)
             for item in items:
-                self.assertLessEqual(set(item), {"name", "id", "match", "kind", "address", "note"}, item)
+                self.assertLessEqual(set(item), {"name", "id", "match", "kind", "address", "note", "closed"}, item)
                 self.assertTrue(all(len(w) >= 2 for w in item.get("match", [item["name"]])), item)
 
 
@@ -212,7 +240,7 @@ class TestTool(unittest.TestCase):
     def test_recommend(self):
         shops = [shop(1, "甲小館", [post(1, "甲小館")], award="bib")]
         posts = [post(1, "甲小館", restaurant_id="node-1"), post(2, "阿水食堂 一"), post(3, "阿水食堂 二")]
-        payload = {"meta": {"cities": {"台北市": [D, "信義區"], "台南市": ["台南東區"]}}, "restaurants": shops, "latest_posts": posts}
+        payload = {"meta": {"cities": {"台北市": [D, "信義區"], "宜蘭縣": ["羅東鎮"]}}, "restaurants": shops, "latest_posts": posts}
         payload["recommendations"] = recommend.build(payload, {D: [{"name": "阿水食堂"}]})
         store = core.Store(source="unused")
         store.index = lambda index=core.Index(payload): index
@@ -222,7 +250,7 @@ class TestTool(unittest.TestCase):
         self.assertEqual((rows[0]["id"], rows[1]["on_map"], len(rows[1]["reviews"])), ("node-1", False, 2))
         self.assertEqual(len(core.recommend_restaurants(store, "台北市")["recommendations"]), 1)  # 信義區沒有推薦
         with self.assertRaisesRegex(core.FoodError, "只有台北市"):
-            core.recommend_restaurants(store, "台南市")
+            core.recommend_restaurants(store, "宜蘭縣")
         # 新北：沒有依據的區列在 no_picks；一次列好幾區時總數有上限
         payload["meta"]["cities"]["新北市"] = ["板橋區", "土城區"]
         payload["latest_posts"] += [dict(post(n, f"第{n}小館"), district="板橋區", city="新北市") for n in range(10, 16)]
