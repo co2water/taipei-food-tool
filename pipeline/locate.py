@@ -20,8 +20,9 @@ SAME_PLACE_M = matching.SAME_PLACE_M
 _NOT_NAMES = {matching.fold(w) for w in MARKETING_WORDS + (
     "古早味", "預約制", "老麵店", "無菜單", "鴨血豆腐", "臭豆腐", "銅板美食", "下午茶", "宵夜", "手工",
     "隱藏版", "老字號", "必比登", "米其林", "高cp值", "家常菜", "好滋味", "好味道", "烏石港", "南方澳")}
-_AREA_RE = re.compile("(?:夜市|市場|商圈|美食街|老街)$")  # 標題提到夜市多半是在講位置，不是在寫夜市
-_CHAIN_SHOPS = 4  # 全部資料裡同名達到這個數目，就當成連鎖店
+_AREA_RE = re.compile("(?:夜市|市場|商圈|美食街|老街|漁市|漁港)$")  # 標題提到夜市多半是在講位置，不是在寫夜市
+_CHAIN_SHOPS = 5  # 全部資料裡同名達到這個數目，就當成連鎖店
+_STREET_SPAN, _STREET_FAR_M = 100, 1000  # 門牌相差 100 號以內的店都在 1 公里外，就不是同一個地方
 _SEP = r"[\s\-—–。．.・|｜/／]"
 _DISTRICT_IN_TITLE_RE = re.compile(rf"(?P<city>{CITY_ALT}){_SEP}*(?:{PLACE_ALT})(?P<sep>{_SEP}|$)?")
 
@@ -37,6 +38,15 @@ def district_in_title(title):
 
 def _core(name):
     return matching.normalize_name(name)
+
+
+def _road(street):
+    """門牌 key 拆成（路與段, 號碼）；巷弄裡的店以巷口的號碼算。"""
+    if not street:
+        return None, None
+    road, section, lane, _alley, number = street.split("|")
+    number = re.match(r"\d+", lane or number)
+    return ((road, section), int(number.group())) if number else (None, None)
 
 
 def _segments(title):
@@ -71,8 +81,11 @@ def _first_district(title, city):
 class Locator:
     def __init__(self, restaurants):
         self.by_phone, self.by_street, self.by_gram = {}, {}, {}
-        self.cores, self.same_name = {}, {}
+        self.cores, self.same_name, self.on_street = {}, {}, {}
         for r in restaurants:
+            road, number = _road(addresses.street_key(r.get("address")))
+            if road and r.get("lat") is not None:
+                self.on_street.setdefault((r.get("district"), road), []).append((number, r))
             core = _core(r.get("name"))
             if len(core) < 2 or matching.is_generic(core) or _AREA_RE.search(core):
                 continue
@@ -85,6 +98,15 @@ class Locator:
                 self.by_street.setdefault(street, []).append(r)
             if core not in _NOT_NAMES:  # 形容詞般的店名只靠電話或門牌配對
                 self.by_gram.setdefault(core[:2], []).append(r)
+
+    def _far_from(self, address, shop):
+        """文章的門牌在同一條路上有號碼相近的店，但都離這家店很遠：是同名的另一家。"""
+        road, number = _road(addresses.street_key(address))
+        near = sorted((abs(n - number), i) for i, (n, r) in enumerate(self.on_street.get((shop.get("district"), road), ()))
+                      if abs(n - number) <= _STREET_SPAN and r is not shop) if road else []
+        spots = [self.on_street[shop.get("district"), road][i][1] for _, i in near[:3]]
+        distances = [matching.haversine_m(shop.get("lat"), shop.get("lng"), r["lat"], r["lng"]) for r in spots]
+        return bool(distances) and all(d is not None and d > _STREET_FAR_M for d in distances)
 
     def _named(self, title):
         """店名出現在某段開頭的店，只留最長的店名（避免「春水堂」配到「春水」）。"""
@@ -150,6 +172,8 @@ class Locator:
             # 連鎖店在同一區常不只一家，地圖上那家又沒有門牌或分店名可以核對
             if theirs and not ours and not named[0].get("branch") and self.same_name[self.cores[id(named[0])]] >= _CHAIN_SHOPS:
                 return None, 0.0, "chain_unconfirmed"
+            if theirs and not ours and self._far_from(item.get("address"), named[0]):
+                return None, 0.0, "far_from_address"
             return named[0], 0.95, "name_district"
         mentioned = _first_district(item.get("title"), city_of(named[0].get("district")))
         if mentioned and mentioned != named[0].get("district"):  # 「楠梓也能吃到…」是另一家分店

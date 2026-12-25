@@ -2,6 +2,7 @@
 import json
 import tempfile
 import unittest
+import unittest.mock
 import urllib.error
 from datetime import date
 from io import BytesIO
@@ -208,7 +209,7 @@ class TestCities(unittest.TestCase):
         with self.assertRaises(core.FoodError):
             core.search_restaurants(self.store, latitude=21.5, longitude=120.74)  # 恆春外海
         with self.assertRaises(core.FoodError) as err:
-            core.search_restaurants(self.store, district="彰化")
+            core.search_restaurants(self.store, district="澎湖")
         self.assertIn("新北市", str(err.exception))
 
 
@@ -239,6 +240,28 @@ class TestSameNamedDistricts(unittest.TestCase):
         for value, place in (("大同鄉", "大同鄉"), ("大同區", "大同區"), ("大同", "大同區"), ("宜蘭大同", "大同鄉"),
                              ("宜蘭縣大同鄉", "大同鄉"), ("宜蘭", "宜蘭縣"), ("宜蘭市", "宜蘭市")):
             self.assertEqual(index.district(value), place, value)
+
+    def test_chiayi_city_and_county(self):
+        places = {"嘉義縣市": {"嘉義東區": "嘉義市東區", "竹崎鄉": "嘉義縣竹崎鄉"}, "台東縣": {"台東市": "台東縣台東市", "東河鄉": "台東縣東河鄉"},
+                  "雲林縣": {"台西鄉": "雲林縣台西鄉", "東勢鄉": "雲林縣東勢鄉"}, "台中市": {"東勢區": "台中市東勢區"}}
+        index = core.Index({
+            "meta": {"cities": {city: list(names) for city, names in places.items()},
+                     "official_names": {k: v for names in places.values() for k, v in names.items()}},
+            "restaurants": [{"id": d, "name": "某店", "district": d} for names in places.values() for d in names],
+            "latest_posts": [{"title": "嘉義 某某", "url": "https://x.example/1", "date": "2026-12-20", "city": "嘉義縣市"}]})
+        for value, place in (("嘉義", "嘉義縣市"), ("嘉義市", "嘉義市"), ("嘉義縣", "嘉義縣"), ("嘉義市東區", "嘉義東區"), ("奮起湖", "竹崎鄉"),
+                             ("都蘭", "東河鄉"), ("臺東", "台東縣"), ("臺東市", "台東市"), ("臺西鄉", "台西鄉"), ("東勢鄉", "東勢鄉"), ("東勢區", "東勢區")):
+            self.assertEqual(index.district(value), place, value)
+
+        class Store:
+            @staticmethod
+            def index():
+                return index
+        with unittest.mock.patch.object(core, "_envelope", lambda _store, _index, **body: body):
+            body = core.search_food_posts(Store, district="嘉義市", today=date(2026, 12, 25))
+            self.assertEqual(body["total"], 0)
+            self.assertIn("1 篇標題只寫「嘉義」", body["note"])
+            self.assertNotIn("note", core.search_food_posts(Store, district="嘉義縣市", today=date(2026, 12, 25)))
 
     def test_ambiguous_name_lists_choices(self):
         with self.assertRaises(core.FoodError) as err:

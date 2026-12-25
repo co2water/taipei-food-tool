@@ -91,9 +91,9 @@ option { background-color: var(--surface); color: var(--ink); }
 
 .views, .cities { display: flex; padding: 3px; border-radius: var(--pill); background: var(--track); }
 .views { margin-left: auto; }
-.cities { width: fit-content; max-width: 100%; margin: 24px auto 0; }
+.cities { display: grid; grid-template-columns: repeat(9, 1fr); width: 100%; max-width: 760px; margin: 24px auto 0; border-radius: 28px; }  /* 十八個按鈕排兩列，手機排三列 */
 .views button, .cities button { min-height: 38px; padding: 6px 12px; font-size: 14px; background: none; color: var(--ink); }
-.cities button { min-height: 44px; padding: 8px 20px; font-size: 17px; white-space: nowrap; }
+.cities button { min-height: 44px; padding: 8px 0; font-size: 17px; white-space: nowrap; }
 .views button[aria-pressed="true"], .cities button[aria-pressed="true"] { background: var(--selected); color: var(--on-selected); }
 
 /* ---------- 按鈕 ---------- */
@@ -217,12 +217,7 @@ footer { display: grid; gap: 8px; padding: 28px var(--gutter) 56px; border-top: 
   .masthead { padding-top: 48px; }
   .layout { grid-template-columns: minmax(0, 1fr) 300px; }
 }
-@media (max-width: 1120px) {
-  .cities button { padding-inline: 12px; }
-}
 @media (max-width: 860px) {
-  .cities { display: grid; grid-template-columns: repeat(7, 1fr); width: 100%; max-width: 560px; border-radius: 25px; }  /* 十四個按鈕排兩列 */
-  .cities button { padding-inline: 0; }
   :root { --gutter: 16px; }
   .controls { position: static; }
   .controls select { flex: 1 1 40%; min-width: 0; max-width: none; font-size: 16px; }
@@ -243,6 +238,7 @@ footer { display: grid; gap: 8px; padding: 28px var(--gutter) 56px; border-top: 
   .facts { margin-top: 8px; font-size: 17px; }
   .check span { padding-inline: 13px; }
   .views button { padding-inline: 12px; }
+  .cities { grid-template-columns: repeat(6, 1fr); max-width: 460px; border-radius: 25px; }
   .cities button { font-size: 16px; }
   dialog { width: 100%; max-height: calc(100% - 40px); margin-bottom: 0; border-radius: var(--card) var(--card) 0 0; }
   #detail-content { padding: 28px 20px 36px; }

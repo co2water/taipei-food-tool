@@ -60,7 +60,7 @@ class TestAddresses(unittest.TestCase):
         self.assertEqual(addresses.find_phones("+886 38 359 819、+886 3 936 1234"), ["3-8359819", "3-9361234"])
         self.assertEqual(addresses.find_phones("037-123456、(037)123-456、049-298-1234、(08)755-1234、08 889 9575"),
                          ["3-7123456", "4-92981234", "8-7551234", "8-8899575"])
-        self.assertEqual(addresses.find_phones("0800-123456、0800123456、082-312345、089-123456"), [])  # 免付費電話、金門、台東
+        self.assertEqual(addresses.find_phones("0800-123456、0800123456、082-312345"), [])  # 免付費電話、金門
         self.assertEqual(addresses.find_phones("049-2-981234、+886 49 2422 279"), ["4-92981234", "4-92422279"])
         self.assertEqual(addresses.find_phones("2026-06 100 2025"), [])  # 日期不是電話
 
@@ -78,7 +78,7 @@ class TestDerive(unittest.TestCase):
     def test_outside_and_roundup(self):
         p = self.derive("板橋好店", "地址：新北市板橋區文化路一段1號")
         self.assertEqual((p["scope"], p["district"]), ("new_taipei", "板橋區"))
-        self.assertEqual(self.derive("台東好店", "地址：台東縣台東市中正路1號")["scope"], "outside")
+        self.assertEqual(self.derive("澎湖好店", "地址：澎湖縣馬公市中正路1號")["scope"], "outside")
         p = self.derive("某店", "地址：404台中市北區學士路1號 電話 (04)2233-4455")
         self.assertEqual((p["scope"], p["district"], p["phone"]), ("taichung", "台中北區", "4-22334455"))
         p = self.derive("某店", "地址：新竹縣竹北市光明六路東一段12號，電話：03-5551234")
@@ -105,7 +105,7 @@ class TestDerive(unittest.TestCase):
         p = self.derive("【台北近郊】某牧場", "地址：宜蘭縣員山鄉湖北村12鄰99號")  # 沒有路名的門牌
         self.assertEqual((p["scope"], p["district"], p.get("address")), ("yilan", "員山鄉", None))
         self.assertEqual(self.derive("某店", "地址：花蓮縣富里鄉羅山71號")["district"], "富里鄉")
-        p = self.derive("[彰化]某某甕缸雞", "台南市安平區建平十七街3號")  # 內文只寫了別家分店的門牌
+        p = self.derive("[澎湖]某某甕缸雞", "台南市安平區建平十七街3號")  # 內文只寫了別家分店的門牌
         self.assertEqual((p["scope"], p.get("address")), ("outside", None))
         # 文中另有別市分店的門牌、電話：用和標題相符的那一個
         p = self.derive("【新竹某某窯烤雞】芎林美食推薦", "新竹縣芎林鄉富林路二段556-1號 03-592-1234 南投店 南投縣草屯鎮中正路1號 049-2802217")
@@ -114,6 +114,28 @@ class TestDerive(unittest.TestCase):
         self.assertEqual((p["district"], p["phone"]), ("神岡區", "4-25621234"))
         self.assertNotIn("address", self.derive("【台北美食】某某", "台北市大安區金華街1號 新北市板橋區文化路一段1號"))
         self.assertNotIn("phone", self.derive("[食記] 台中 某某", "電話 08-7551234"))
+        p = self.derive("[彰化]某某甕缸雞", "台南市安平區建平十七街3號")
+        self.assertEqual((p["scope"], p.get("address"), p.get("district")), ("changhua", None, None))
+        self.assertEqual(self.derive("[台北]某某", "新北市板橋區文化路一段1號")["district"], "板橋區")
+        for body, city, district, phone in (
+                ("地址：彰化縣員林市萬年里員水路二段133號 電話：04-8313929", "changhua", "員林市", "4-8313929"),
+                ("地址：嘉義市東區林森里忠孝路306號 05-2251234", "chiayi", "嘉義東區", "5-2251234"),
+                ("地址：臺東縣臺東市中山路1號 (089)331-234", "taitung", "台東市", "8-9331234"),
+                ("地址：臺東市中山里光明路271號 +886 89 331 234", "taitung", "台東市", "8-9331234"),
+                ("地址：雲林縣臺西鄉中央路1號 (05)698-1234", "yunlin", "台西鄉", "5-6981234"),
+                ("地址：彰化縣芬園鄉彰南路五段1號 049-252-1234", "changhua", "芬園鄉", "4-92521234")):
+            p = self.derive("某某麵店", body)
+            self.assertEqual((p["scope"], p["district"], p["phone"]), (city, district, phone), body)
+        self.assertNotIn("phone", self.derive("[食記] 台中 某某", "電話 04-7234567"))  # 彰化的號碼
+        # 附了各分店門牌的單店文章、標題有「攻略」的單店文章，都不是懶人包
+        shops = "地址：南投縣竹山鎮集山路二段307號 電話：04 9262 5255 營業時間：平日十點半到晚上八點 其他分店 嘉義縣中埔鄉頂中下街81-5號 台南市安平區建平十七街3號 屏東縣枋山鄉加祿路157之1號"
+        p = self.derive("某某甕缸雞竹山店》南投竹山美食", shops)
+        self.assertEqual((p["district"], p.get("roundup")), ("竹山鎮", None))
+        self.assertTrue(self.derive("某某甕缸雞各店比較", shops)["roundup"])
+        p = self.derive("【黃記涼麵】嘉義美食推薦！停車攻略", "嘉義市東區興中街6號")
+        self.assertEqual((p["district"], p.get("roundup")), ("嘉義東區", None))
+        self.assertTrue(self.derive("鹿港美食攻略", "彰化縣鹿港鎮中山路1號 彰化縣鹿港鎮民權路2號")["roundup"])
+        self.assertTrue(self.derive("鹿港美食攻略", "")["roundup"])
         # 市名和區對不上的寫法不當成門牌
         self.assertNotIn("address", self.derive("某店", "地址：台北市板橋區文化路一段1號"))
         p = self.derive("【台北美食】大安區懶人包", "地址：台北市大安區金華街1號")
@@ -265,6 +287,16 @@ class TestFetch(unittest.TestCase):
             self.assertEqual(live.collect_blogs(tmp, TODAY, path, refused)[0], [])
 
 
+class TestRepeatedPrices(unittest.TestCase):
+    def test_footer_price_is_dropped(self):
+        """推薦文章裡的「火鍋吃到飽平日440元起」每篇都有，不是這家店的價格。"""
+        posts = [{"price": {"basis": "stated", "amount": 440, "tier": "low"}} for _ in range(8)]
+        posts += [{"price": {"basis": "stated", "amount": 900, "tier": "mid"}}, {"price": {"basis": "menu", "tier": "low"}}, {}]
+        self.assertEqual([p.get("price", {}).get("amount") for p in blogs.drop_repeated_prices(posts)], [None] * 8 + [900, None, None])
+        few = [{"price": {"basis": "stated", "amount": 100, "tier": "low"}} for _ in range(3)]
+        self.assertEqual(len([p for p in blogs.drop_repeated_prices(few) if "price" in p]), 3)
+
+
 class TestLocator(unittest.TestCase):
     def find(self, shops, title, **item):
         r, _score, rule = locate.Locator(shops).find({"title": title, **item})
@@ -275,10 +307,20 @@ class TestLocator(unittest.TestCase):
         self.assertEqual(self.find(shops, "【高雄】富華麵館之家。光華夜市美食推薦", district="前鎮區")[1], "name_not_found")
 
     def test_chain_without_address(self):
-        far = [shop("茶湯會", n, lat=22.6 + n / 50, district=d) for n, d in enumerate(("苓雅區", "三民區", "左營區", "大安區"), 1)]
+        far = [shop("茶湯會", n, lat=22.6 + n / 50, district=d) for n, d in enumerate(("苓雅區", "三民區", "左營區", "大安區", "台東市"), 1)]
         title = "【茶湯會】高雄青年一店質感大升級"
         self.assertEqual(self.find(far, title, district="苓雅區", address="高雄市苓雅區青年一路1號")[1], "chain_unconfirmed")
         self.assertEqual(self.find(far[:1], title, district="苓雅區", address="高雄市苓雅區青年一路1號")[1], "name_district")
+
+    def test_same_name_far_from_the_address(self):
+        """嘉義真有兩家「噴水」：地圖上沒寫門牌的那家離同一條路的鄰居 1.8 公里。"""
+        shops = [shop("噴水火雞肉飯", 1, lat=23.4806, lng=120.4289, district="嘉義西區"),
+                 shop("某某炸雞", 2, lat=23.4796, lng=120.4469, district="嘉義西區")]
+        shops[1]["address"] = "嘉義市西區中山路417號"
+        item = {"district": "嘉義西區", "address": "嘉義市西區中山路325號"}
+        self.assertEqual(self.find(shops, "【嘉義美食】噴水火雞肉飯，好吃", **item)[1], "far_from_address")
+        shops[0].update(lat=23.4797, lng=120.4490)
+        self.assertEqual(self.find(shops, "【嘉義美食】噴水火雞肉飯，好吃", **item)[1], "name_district")
 
     def test_title_names_another_district(self):
         shops = [shop("鋒勝豚王豬排亭", 1, district="苓雅區")]

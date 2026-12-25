@@ -199,7 +199,7 @@ function locate() {
     if ($("sort").value === sortThen) sortByNear();  // 等待時自己改了排序，就照自己選的
     applyFilters();
     const nearest = state.shops.reduce((min, r) => Math.min(min, r._away), Infinity);
-    notice(nearest > 5000 ? "你附近沒有收錄的店（目前有台北、新北、基隆、桃園、新竹、苗栗、台中、南投、台南、高雄、屏東、宜蘭、花蓮），仍依距離由近到遠排列。"
+    notice(nearest > 5000 ? "你附近沒有收錄的店（目前有台北、新北、基隆、桃園、新竹、苗栗、台中、彰化、南投、雲林、嘉義、台南、高雄、屏東、宜蘭、花蓮、台東），仍依距離由近到遠排列。"
       : `距離是直線距離${coords.accuracy > 500 ? `，這次定位的誤差約 ${distanceText(coords.accuracy)}` : ""}。本站不會收到或儲存你的位置；開啟地圖時，會向 OpenStreetMap 下載附近的圖磚。`);
   }, (err) => { fail(LOCATE_ERRORS[err.code] || LOCATE_ERRORS[2]); },
   { enableHighAccuracy: true, timeout: 12000, maximumAge: 60000 });

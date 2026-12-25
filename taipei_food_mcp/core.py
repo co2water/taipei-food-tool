@@ -56,7 +56,7 @@ def _cache_path():
 
 
 # 比鄉鎮名更常用的地名
-LANDMARKS = {"小琉球": "琉球鄉", "墾丁": "恆春鎮", "日月潭": "魚池鄉", "清境": "仁愛鄉"}
+LANDMARKS = {"小琉球": "琉球鄉", "墾丁": "恆春鎮", "日月潭": "魚池鄉", "清境": "仁愛鄉", "奮起湖": "竹崎鄉", "都蘭": "東河鄉"}
 
 
 def fold(text):
@@ -392,9 +392,10 @@ def search_food_posts(store, query="", district=None, source="all", since_days=3
         if all(w in text for w in words):
             found.append(p)
     body = {"total": len(found), "posts": [_post(p, index) for p in found[:limit]]}
-    if district in ("新竹市", "新竹縣"):
-        vague = sum(p.get("city") == "新竹縣市" and not p.get("district") for p in index.posts)
-        body["note"] = f"另有 {vague} 篇標題只寫「新竹」、分不出市或縣，沒有列入；district 改用「新竹縣市」可一起找。"
+    if district in ("新竹市", "新竹縣", "嘉義市", "嘉義縣"):  # 市與縣合在一起的地區
+        name = district[:2]
+        vague = sum(p.get("city") == f"{name}縣市" and not p.get("district") for p in index.posts)
+        body["note"] = f"另有 {vague} 篇標題只寫「{name}」、分不出市或縣，沒有列入；district 改用「{name}縣市」可一起找。"
     if not found:
         body["hint"] = "沒有符合的食記。只能搜尋標題、地址與來源，不含內文；試試更短的關鍵字或拿掉行政區。"
     return _envelope(store, index, **body)

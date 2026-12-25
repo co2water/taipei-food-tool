@@ -4,7 +4,7 @@ from __future__ import annotations
 import re
 import unicodedata
 
-from .cities import AREA_ALT, CITIES, CITY_PREFIX, RAW_ALT, resolve
+from .cities import AREA_ALT, CITIES, CITY_PREFIX, RAW_ALT, plain_tai, resolve
 
 _DIGITS = {c: str(i) for i, c in enumerate("〇一二三四五六七八九")}
 _NUM = r"[0-9〇一二三四五六七八九十]+"
@@ -22,13 +22,14 @@ _PLACE_RE = re.compile(rf"\d{{0,6}}\s*(?P<city>{AREA_ALT})\s*(?P<district>{RAW_A
 # 縣轄市和鄉鎮的名稱全台不重複，常省略縣名：「宜蘭市中山路」「花蓮吉安鄉中央路」「羅東鎮公正路」
 _TOWN_COUNTY = {raw: area for city in CITIES.values() for area, names in city["areas"].items()
                 if area.endswith("縣") for raw in names}
-_TOWN_RE = re.compile(rf"(?<![縣一-鿿])(?:宜蘭|花蓮|新竹|苗栗|南投|屏東)?\s*({'|'.join(_TOWN_COUNTY)})")
+_TOWN_RE = re.compile(rf"(?<![縣一-鿿])(?:宜蘭|花蓮|新竹|苗栗|南投|屏東|彰化|雲林|嘉義|台東)?\s*({'|'.join(_TOWN_COUNTY)})")
 _LABEL_RE = re.compile(r"(?:地址|店址|地點|位置|Address|Add)\s*[:：︰｜|】\]]?\s*", re.I)
 _OTHER_CITY_RE = re.compile(
-    r"\d{0,6}\s*(?:彰化縣|雲林縣|嘉義[市縣]|[台臺]東縣|澎湖縣|金門縣|連江縣)")
-# 02、04 是 8 碼，03、06、07、08 是 7 碼；屏東的號碼是 7、8 開頭（0800 是免付費電話，082、089 是金門、台東）
+    r"\d{0,6}\s*(?:澎湖縣|金門縣|連江縣)")
+# 02、04 是 8 碼，03、05、06、07、08 是 7 碼；彰化的 04 是 7、8 開頭的 7 碼。
+# 08 之後 7、8 是屏東，9 是台東（0800 是免付費電話，082 是金門）
 _PHONE_RE = re.compile(r"(?<!\d)(?<!\d[-/])(?:\+?886[\s\-]*|\(?0\)?)\(?(?:([24])\)?[\s\-)]*(\d{4})[\s\-]*(\d{4})|"
-                       r"([367]|8(?=\)?[\s\-)]*[78]))\)?[\s\-)]*(\d{3})[\s\-]*(\d{4}))(?!\d)")
+                       r"([3567]|4(?=\)?[\s\-)]*[78])|8(?=\)?[\s\-)]*[789]))\)?[\s\-)]*(\d{3})[\s\-]*(\d{4}))(?!\d)")
 
 
 def _number(text):
@@ -60,7 +61,7 @@ def street_key(address):
 def _clean(text):
     """全形轉半形，並補上鄉鎮前省略的縣名。"""
     return _TOWN_RE.sub(lambda m: _TOWN_COUNTY[m.group(1)] + m.group(1),
-                        unicodedata.normalize("NFKC", text or "").replace("霧臺", "霧台"))
+                        unicodedata.normalize("NFKC", plain_tai(text)))
 
 
 def find_addresses(text):
@@ -78,20 +79,21 @@ def find_addresses(text):
     return found
 
 
+def labelled(text, found):
+    """寫在「地址：」後面的門牌，不重複。"""
+    text = _clean(text)
+    return list({item["key"]: item for item in found
+                 if _LABEL_RE.search(text[max(0, item["start"] - 24):item["start"]])}.values())
+
+
 def main_address(text, found, city=None, district=None):
     """這篇文章的店址：「地址：」後面的優先；沒有標籤時，全文只有一個門牌才採用。
 
     有好幾個門牌時（列了別的分店），只剩一個和標題寫的市、區相符就用它。"""
-    text = _clean(text)
-    labelled = {}
-    for item in found:
-        before = text[max(0, item["start"] - 24):item["start"]]
-        if _LABEL_RE.search(before):
-            labelled[item["key"]] = item
     unique = {item["key"]: item for item in found}
-    for items in (labelled, unique):
+    for items in (labelled(text, found), list(unique.values())):
         if len(items) == 1:
-            return next(iter(items.values()))
+            return items[0]
     for place, field in ((city, "city"), (district, "district")):
         same = [item for item in unique.values() if place and item[field] == place]
         if len(same) == 1:
@@ -122,21 +124,24 @@ def place_in(address):
 def find_phones(text):
     """文中的市話，不重複。02 只留後 8 碼，其餘加區碼（「4-22334455」「6-2223344」）。"""
     text = unicodedata.normalize("NFKC", text or "")
-    # 南投是 049 加 7 碼，苗栗是 037 加 6 碼；宜蘭、花蓮也常寫成舊區碼：「(039)361-234」「038-333-555」「+886 38 359 819」
+    # 台東是 089 加 6 碼，南投是 049 加 7 碼，苗栗是 037 加 6 碼；宜蘭、花蓮也常寫成舊區碼：「(039)361-234」「038-333-555」「+886 38 359 819」
     text = re.sub(r"(?<!\d)(?:\+?886[\s\-]*|\(?0)3([789])\)?[\s\-]*(\d{2})[\s\-]?(\d)[\s\-]?(\d{3})(?!\d)",
                   r"03-\1\2\3\4", text)
     text = re.sub(r"(?<!\d)(?:\+?886[\s\-]*|\(?0)49\)?[\s\-]*(\d(?:[\s\-]?\d){6})(?!\d)",
                   lambda m: "04-9" + re.sub(r"\D", "", m[1]), text)
+    text = re.sub(r"(?<!\d)(?:\+?886[\s\-]*|\(?0)89\)?[\s\-]*(\d(?:[\s\-]?\d){5})(?!\d)",
+                  lambda m: "08-9" + re.sub(r"\D", "", m[1]), text)
     found = []
     for area, a, b, short, c, d in _PHONE_RE.findall(text):
         found.append(a + b if area == "2" else f"{area}-{a}{b}" if area else f"{short}-{c}{d}")
     return list(dict.fromkeys(found))
 
 
-# 各地市話開頭（find_phones 的寫法）；卓蘭屬苗栗但用 04
+# 各地市話開頭（find_phones 的寫法）；卓蘭屬苗栗但用 04，芬園屬彰化但用 049
 _PHONE_AREAS = {"taipei": "", "new_taipei": "", "keelung": "", "taoyuan": ("3-",), "hsinchu": ("3-",),
-                "miaoli": ("3-", "4-"), "taichung": ("4-",), "nantou": ("4-9",), "tainan": ("6-",),
-                "kaohsiung": ("7-",), "pingtung": ("8-",), "yilan": ("3-9",), "hualien": ("3-8",)}
+                "miaoli": ("3-", "4-"), "taichung": ("4-2", "4-3"), "nantou": ("4-9",), "tainan": ("6-",),
+                "kaohsiung": ("7-",), "pingtung": ("8-7", "8-8"), "yilan": ("3-9",), "hualien": ("3-8",),
+                "changhua": ("4-7", "4-8", "4-9"), "yunlin": ("5-",), "chiayi": ("5-",), "taitung": ("8-9",)}
 
 
 def phone_in_city(phone, city):
@@ -145,6 +150,4 @@ def phone_in_city(phone, city):
         return True
     if not _PHONE_AREAS[city]:
         return "-" not in phone  # 02
-    if city == "taichung" and phone.startswith("4-9"):
-        return False
     return phone.startswith(_PHONE_AREAS[city])

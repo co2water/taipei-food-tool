@@ -270,10 +270,9 @@ class TestScope(unittest.TestCase):
 
     def test_outside(self):
         for title in (
-            "[食記] 台東 某店",
+            "[食記] 金門 某店",
             "[食記] 曼谷 鐵道旁咖啡店-JACK Rails Slow Bar",
-            "[食記] 嘉義市西區。某店",
-            "[食記] 嘉義.布袋 - 某某海產",
+            "[食記] 澎湖.馬公 - 某某海產",
             "[食記] 國泰航空CX443 TPE台北-HKG香港 A321neo",
         ):
             self.assertEqual(extract.classify_scope(title), "outside", title)
@@ -315,6 +314,44 @@ class TestScope(unittest.TestCase):
             ("永康街 南投滷肉飯", "unknown"),
             ("西門町美食｜屏東燒冷冰", "unknown"),
             ("[食記] 霧臺鄉 某某", "pingtung"),
+        ):
+            self.assertEqual(extract.classify_scope(title), scope, title)
+
+    def test_changhua_yunlin_chiayi_taitung(self):
+        for title, scope in (
+            ("[食記] 嘉義市西區。某店", "chiayi"),
+            ("[食記] 嘉義.布袋 - 某某海產", "chiayi"),
+            ("【員林美食】彰化劉肉圓", "changhua"),
+            ("[食記] 台西鄉 某某", "yunlin"),
+            ("[食記] 臺西鄉 某某", "yunlin"),
+            ("[食記] 臺東 某某", "taitung"),
+            ("[食記] 東勢鄉 某某", "yunlin"),
+            ("[食記] 東勢區 某某", "taichung"),
+            ("[食記] 綠島 某某", "taitung"),
+            ("[食記] 奮起湖 某某便當", "chiayi"),
+            ("[食記] 台中 嘉義雞肉飯", "taichung"),
+            ("[食記] 台北 鹿港麵線糊", "taipei"),
+            ("[食記] 高雄 池上飯包", "kaohsiung"),
+            ("[食記] 台中東區 某某", "taichung"),
+            ("【小滿 嘉義米糕 香菇肉羹】中壢觀光夜市美食", "unknown"),
+            ("板橋嘉義街 某某", "unknown"),
+            ("[食記] 台南 成功路 某某", "tainan"),
+            ("布袋戲主題餐廳", "unknown"),
+            ("某某海鮮｜台北港美食推薦", "unknown"),
+            ("宜蘭【某某茶屋】田野茶館，眺望龜山島", "yilan"),
+            ("【北港美食】阿國肉羹", "yunlin"),
+            ("【悟饕池上飯包】忠孝復興便當", "unknown"),
+            ("池上便當 忠孝店", "unknown"),
+            ("綠島小夜曲 民歌餐廳", "unknown"),
+            ("鹿港小鎮｜東區台菜", "unknown"),
+            ("員林商店 懷舊餐廳", "unknown"),
+            ("奮起湖便當 忠孝店", "unknown"),
+            ("西螺醬油拉麵", "unknown"),
+            ("[食記] 嘉義米糕 板橋店", "unknown"),
+            ("[食記] 彰化肉羹 板橋店", "unknown"),
+            ("[食記] 台東東河包子 板橋店", "unknown"),
+            ("[食記] 台東 東河包子", "taitung"),
+            ("福興街 某某麵店", "unknown"),
         ):
             self.assertEqual(extract.classify_scope(title), scope, title)
 

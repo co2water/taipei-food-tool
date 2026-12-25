@@ -25,11 +25,13 @@ OSM_MAX_AGE_DAYS = 7
 # 遠低於此視為回應不完整（2026-12 實測的一半左右）
 OSM_MIN_POIS = {"臺北市": 5000, "新北市": 3500, "桃園市": 1900, "新竹市": 500, "新竹縣": 450, "臺中市": 3500,
                 "臺南市": 1600, "高雄市": 1500, "宜蘭縣": 350, "花蓮縣": 500,
-                "基隆市": 230, "苗栗縣": 270, "南投縣": 500, "屏東縣": 500}
+                "基隆市": 230, "苗栗縣": 270, "南投縣": 500, "屏東縣": 500,
+                "彰化縣": 800, "雲林縣": 220, "嘉義市": 330, "嘉義縣": 250, "臺東縣": 350}
 # PTT 標題多半寫「新北板橋」，但也有只寫「三重」「竹北」的，大區各搜一次
 PTT_QUERIES = ("台北", "新北", "板橋", "三重", "中和", "永和", "新莊", "新店", "土城", "蘆洲",
                "汐止", "淡水", "林口", "樹林", "桃園", "中壢", "新竹", "竹北", "台中", "台南", "高雄", "宜蘭", "羅東", "礁溪", "花蓮",
-               "基隆", "苗栗", "頭份", "南投", "屏東", "墾丁")
+               "基隆", "苗栗", "頭份", "南投", "屏東", "墾丁",
+               "彰化", "員林", "雲林", "斗六", "嘉義", "台東")
 PTT_MAX_PAGES = 20
 PTT_KEEP_DAYS = 365
 FETCH_ERRORS = (OSError, ValueError, http.client.HTTPException, EOFError, zlib.error)  # 斷線、逾時、內容不完整
@@ -181,7 +183,7 @@ def collect_blogs(cache_dir, today=None, config=BLOGS_PATH, fetch=blogs.fetch_po
         kept = sorted((p for p in posts.values() if p["date"] >= oldest),
                       key=lambda p: p["date"], reverse=True)
         collected[blog["host"]] = {"fetched_at": fetched_at, "facts": facts, "posts": kept}
-        kept_all += [dict(p) for p in kept]
+        kept_all += blogs.drop_repeated_prices([dict(p) for p in kept])
         status.append({"name": blog["name"], "url": f"https://{blog['host']}/",
                        "updated_at": fetched_at,
                        "posts": sum(p.get("scope") in CITIES for p in kept)})

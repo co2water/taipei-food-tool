@@ -25,7 +25,7 @@ async def exercise(target, label):
         shop = (await client.call_tool("get_restaurant",
                                        {"restaurant_id": found["restaurants"][0]["id"]})).structured_content
         posts = (await client.call_tool("search_food_posts", {"limit": 2})).structured_content
-        bad = await client.call_tool("search_restaurants", {"district": "彰化"})  # 不在涵蓋範圍
+        bad = await client.call_tool("search_restaurants", {"district": "澎湖"})  # 不在涵蓋範圍
         assert bad.is_error and "台北市" in bad.content[0].text, bad
         assert shop["restaurant"]["google_maps"] and "total" in posts
         print(f"{label} ok：{options['restaurants']} 家、{posts['total']} 篇，第一家 {shop['restaurant']['name']}")

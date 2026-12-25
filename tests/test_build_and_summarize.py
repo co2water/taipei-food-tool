@@ -100,7 +100,7 @@ class TestBuildOutOfScope(unittest.TestCase):
             feed = {
                 "blog_articles": [],
                 "ptt_posts": [
-                    {"title": "[食記] 嘉義.布袋 - 某某海產", "source": "ptt",
+                    {"title": "[食記] 澎湖.馬公 - 某某海產", "source": "ptt",
                      "url": "https://www.ptt.cc/bbs/Food/example1.html"},
                     {"title": "[食記] 台北大安 濟南鮮湯包 總店 好吃合菜", "source": "ptt",
                      "url": "https://www.ptt.cc/bbs/Food/example2.html"},

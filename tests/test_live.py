@@ -51,12 +51,16 @@ class TestDistricts(unittest.TestCase):
         self.assertEqual(locator.locate(24.0530, 121.1620), "仁愛鄉")   # 清境
         self.assertEqual(locator.locate(22.0030, 120.7450), "恆春鎮")
         self.assertEqual(locator.locate(22.3540, 120.3790), "琉球鄉")
-        self.assertIsNone(locator.locate(24.0817, 120.5385))            # 彰化車站
+        self.assertEqual(locator.locate(24.0817, 120.5385), "彰化市")   # 彰化車站
+        self.assertEqual(locator.locate(23.7118, 120.5410), "斗六市")   # 斗六車站
+        self.assertEqual(locator.locate(22.7937, 121.1230), "台東市")   # 台東車站
+        self.assertEqual(locator.locate(22.0480, 121.5480), "蘭嶼鄉")
+        self.assertIsNone(locator.locate(23.5650, 119.5660))            # 澎湖馬公
         self.assertEqual(locator.locate(22.9971, 120.2025), "中西區")   # 赤崁樓
         self.assertEqual(locator.locate(22.9971, 120.2126), "台南東區")  # 台南車站東側
         self.assertEqual(locator.locate(22.6874, 120.3075), "左營區")   # 左營高鐵站
         self.assertEqual(locator.locate(22.6266, 120.2816), "鹽埕區")   # 駁二一帶
-        self.assertIsNone(locator.locate(23.4791, 120.4411))            # 嘉義車站
+        self.assertEqual(locator.locate(23.4791, 120.4411), "嘉義西區")  # 嘉義車站
         self.assertEqual(locator.locate(22.6690, 120.4860), "屏東市")   # 屏東車站
         self.assertIsNone(locator.locate(None, None))
         # 東港漁港緊貼界線：地址寫明東港鎮就用地址；離得遠的地址不採信
@@ -163,7 +167,8 @@ class TestOsmCache(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             pois, day = live.collect_osm_all(tmp, today=TODAY, fetch=fetch)
             self.assertEqual({p["name"] for p in pois}, {"臺北市", "新北市", "桃園市", "新竹市", "新竹縣", "臺中市", "臺南市", "高雄市", "宜蘭縣", "花蓮縣",
-                                                         "基隆市", "苗栗縣", "南投縣", "屏東縣"})
+                                                         "基隆市", "苗栗縣", "南投縣", "屏東縣",
+                                                         "彰化縣", "雲林縣", "嘉義市", "嘉義縣", "臺東縣"})
             self.assertEqual(day, TODAY.isoformat())
 
     def test_cut_off_response_keeps_old_data(self):

@@ -20,7 +20,7 @@ from email.utils import parsedate_to_datetime
 from html import unescape
 
 from .. import addresses, prices
-from ..cities import city_of
+from ..cities import CITY_PREFIX, city_of
 from ..extract import OTHER_CITIES, classify_scope
 from ..locate import district_in_title
 
@@ -29,12 +29,12 @@ DELAY_SECONDS = 2.0
 MAX_DELAY_SECONDS = 60
 PAGE_SIZE = 100
 MAX_PAGES = 15
-FACTS_VERSION = 8  # derive() 抽取的欄位有增減時加一，快取會重新回溯一年
+FACTS_VERSION = 11  # derive() 抽取的欄位有增減時加一，快取會重新回溯一年
 TAIPEI_TZ = timezone(timedelta(hours=8))
 CONTENT_TAG = "{http://purl.org/rss/1.0/modules/content/}encoded"
 
 ROUNDUP_RE = re.compile(
-    r"懶人包|總整理|大集錦|排行榜|攻略|這樣吃|美食地圖|口袋名單|必吃清單|特輯|TOP\s*\d+|"
+    r"懶人包|總整理|大集錦|排行榜|這樣吃|美食地圖|口袋名單|必吃[清名]單|特輯|TOP\s*\d+|"
     r"\d{1,3}\s*(?:家|間|攤|大|選)(?!店|門市)", re.I)
 SPONSORED_RE = re.compile(
     r"業配|合作文|廠商(?:提供|邀約|合作)|店家(?:提供|邀約|邀請)|體驗邀約|邀約(?:體驗|試吃|文)|"
@@ -90,13 +90,18 @@ def derive(title, url, day, body, blog, categories=()):
     text = _plain(body)
     found = addresses.find_addresses(text)
     unique = {a["key"]: a for a in found}
-    roundup = bool(ROUNDUP_RE.search(title)) or len(unique) >= 4
-    named = classify_scope(title, "")
-    main = None if roundup else addresses.main_address(text, found, None if named == "taipei" else named, district_in_title(title))  # 外圍的店也常標「台北美食」
+    named, district = classify_scope(title, ""), district_in_title(title)
+    own = addresses.labelled(text, found)
+    listed = len(unique) >= 4 and not (len(own) == 1 and named == own[0]["city"])  # 介紹一家店、文末附各分店門牌的不算
+    # 「停車攻略」「菜單全攻略」多半只寫一家店：全文只有一個門牌時當成單店
+    roundup = bool(ROUNDUP_RE.search(title)) or "攻略" in title and len(unique) != 1 or listed
+    main = None if roundup else addresses.main_address(text, found, None if named == "taipei" else named, district)  # 外圍的店也常標「台北美食」
     area = None if roundup or main else addresses.labelled_place(text)
     place = re.match(r"\s*[\[【]([^\]】]{2,4})[\]】]", title)
     if place and place[1] in OTHER_CITIES:  # 「[南投]…」：內文的門牌是別家分店
         main, area, scope = None, None, "outside"
+    elif main and place and CITY_PREFIX.get(place[1], main["city"]) not in (main["city"], "taipei"):
+        main, area, scope = None, None, CITY_PREFIX[place[1]]  # 「[彰化]…」同理；「[台北]」常連新北一起寫，仍看門牌
     elif main:
         scope = main["city"]
     elif addresses.labelled_outside(text):
@@ -125,6 +130,17 @@ def derive(title, url, day, body, blog, categories=()):
         if price:
             post["price"] = price
     return post
+
+
+def drop_repeated_prices(posts):
+    """同一站一半以上的文章都「寫明」同一個金額時，那是頁尾推薦文章之類的重複文字，不是這家店的價格。"""
+    stated = [p["price"]["amount"] for p in posts if (p.get("price") or {}).get("basis") == "stated"]
+    repeated = {amount for amount in set(stated) if len(stated) >= 8 and stated.count(amount) * 2 > len(stated)}
+    for post in posts:
+        price = post.get("price") or {}
+        if price.get("basis") == "stated" and price["amount"] in repeated:
+            del post["price"]
+    return posts
 
 
 def parse_wordpress(payload, blog):
