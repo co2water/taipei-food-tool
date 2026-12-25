@@ -211,7 +211,7 @@ function locate() {
 /* ---------- 各區推薦 ---------- */
 /* 名次由 pipeline/recommend.py 每天算好；這裡只負責顯示。沿用地區選單，網址與分享就不必另外處理 */
 const hasPicks = () => Object.keys(state.picks).length > 0;
-const shortCity = (city) => city.replace(/縣?市$/, "");  // 新竹縣市 → 新竹
+const shortCity = (city) => city.replace(/縣市$|[縣市]$/, "");  // 新竹縣市 → 新竹
 /* 目前選的地區在哪個有推薦的市；沒選地區或選了其他縣市時是空字串 */
 function picksCity() {
   const place = $("district").value;
@@ -271,7 +271,7 @@ function renderPicks() {
   const items = place ? areas[place] : listed.map((d) => [d, areas[d]]);
   const inGuide = state.shops.some((r) => r._city === city && r.michelin);
   const total = listed.reduce((n, d) => n + areas[d].length, 0);
-  $("picks-title").textContent = place ? (items.length ? `${place}推薦 ${items.length} 家` : `${place}目前沒有推薦`) : `${city} ${items.length} 個行政區推薦`;
+  $("picks-title").textContent = place ? (items.length ? `${place}推薦 ${items.length} 家` : `${place}目前沒有推薦`) : `${city} ${items.length} 個${city.endsWith("縣") ? "鄉鎮市" : "行政區"}推薦`;
   $("picks-none").hidden = place ? items.length >= 10 : !none.length;
   $("picks-none").textContent = place ? `${!items.length ? "目前沒有能確認店家的單店食記，也沒有列入推薦的米其林餐廳。" : "有依據、也能確認店家的店不足 10 家時就少列，不湊數。"}`
     : `共 ${num(total)} 家。${none.join("、")}目前沒有能確認店家的單店食記，也沒有列入推薦的米其林餐廳，所以沒有列出。`;
