@@ -41,6 +41,7 @@
     <button type="button" data-city="花蓮縣" aria-pressed="false" disabled>花蓮</button>
     <button type="button" data-city="台東縣" aria-pressed="false" disabled>台東</button>
   </div>
+  <button id="to-picks" type="button" class="to-picks" aria-pressed="false" hidden>台北各區推薦餐廳</button>
 </header>
 
 <form class="controls" id="controls" role="search" aria-label="搜尋與篩選">
@@ -81,11 +82,18 @@
   <main>
     <div class="status-row">
       <p id="status" class="status" role="status">載入中…</p>
+      <button id="picks-back" type="button" class="text-button" hidden></button>
       <button id="to-map" type="button" class="text-button" hidden>在地圖上看</button>
       <button id="share" type="button" class="text-button" hidden>分享這個結果</button>
       <button id="reset" type="button" class="text-button" hidden>清除條件</button>
     </div>
     <p id="notice" class="note notice" role="status"></p>
+    <section id="picks" aria-labelledby="picks-title" hidden>
+      <h2 id="picks-title"></h2>
+      <p id="picks-note" class="note"></p>
+      <div id="picks-places" class="places" role="group" aria-label="切換行政區"></div>
+      <div id="picks-list"></div>
+    </section>
     <ul id="shops" class="shops"></ul>
     <button id="more" type="button" class="more" hidden></button>
   </main>

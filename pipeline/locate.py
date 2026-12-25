@@ -79,7 +79,8 @@ def _first_district(title, city):
 
 
 class Locator:
-    def __init__(self, restaurants):
+    def __init__(self, restaurants, listed=None):
+        """listed 是 data/recommend.json 的 {行政區: [店名對照]}，店名寫法和地圖不同的靠它認。"""
         self.by_phone, self.by_street, self.by_gram = {}, {}, {}
         self.cores, self.same_name, self.on_street = {}, {}, {}
         for r in restaurants:
@@ -98,6 +99,9 @@ class Locator:
                 self.by_street.setdefault(street, []).append(r)
             if core not in _NOT_NAMES:  # 形容詞般的店名只靠電話或門牌配對
                 self.by_gram.setdefault(core[:2], []).append(r)
+        by_id = {r.get("id"): r for r in restaurants} if listed else {}
+        self.listed = [(district, [matching.fold(w) for w in item.get("match", [item["name"]])], by_id[item["id"]])
+                       for district, items in (listed or {}).items() for item in items if item.get("id") in by_id]
 
     def _far_from(self, address, shop):
         """文章的門牌在同一條路上有號碼相近的店，但都離這家店很遠：是同名的另一家。"""
@@ -133,6 +137,7 @@ class Locator:
                 (self.by_phone.get(item.get("phone")), 0.99, "phone"),
                 (self.by_street.get(addresses.street_key(item.get("address"))), 0.98, "address")):
             named = [r for r in found or () if self.cores[id(r)] in title
+                     and not matching.only_compared(self.cores[id(r)], title)
                      and (rule == "phone" or not city or r.get("district") in (None, district)
                           or not district and city_of(r["district"]) == city)]
             if named:
@@ -140,6 +145,10 @@ class Locator:
                 named = [r for r in named if len(self.cores[id(r)]) == longest]
                 if _one_place(named):
                     return named[0], confidence, rule
+        for place, words, shop in self.listed:
+            if (district == place or not district and city == city_of(place)) and any(
+                    w in title and not matching.only_compared(w, title) for w in words):
+                return shop, 0.96, "listed"
         # 2. 標題段開頭就是店名，再用行政區與分店名縮小
         named = self._named(item.get("title"))
         if not named:

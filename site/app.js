@@ -33,6 +33,7 @@ const state = {
   here: null, hereMark: null,  // 使用者位置只留在記憶體，不儲存
   locating: false, sort: "score", sortBefore: "score",  // sort 是目前套用的排序；sortBefore 是開啟「附近」前的
   cityOf: new Map(),  // 行政區 -> 市名，來自 meta.cities
+  picks: {}, postByUrl: new Map(),  // 各區推薦：行政區 -> 依序的店；食記網址 -> 食記
   city: "", districts: [],  // 目前切換到的市（空字串是全部）；districts 是 [行政區, 店數]，依店數排序
 };
 /* 地區選單的值可以是縣市名（台北市、新竹縣市）或行政區 */
@@ -114,7 +115,7 @@ const SORTS = {
 /* ---------- 篩選條件與網址 ---------- */
 /* 條件寫進網址，複製網址就能分享。收藏與「附近」只對自己有意義，不寫進去。 */
 const PARAMS = { q: "search", district: "district", cuisine: "cuisine", price: "price", michelin: "michelin", sort: "sort", posts: "posts-only" };
-const VIEWS = ["list", "map", "both"];
+const VIEWS = ["list", "map", "both", "picks"];
 function filterParams() {
   const params = new URLSearchParams();
   Object.entries(PARAMS).forEach(([key, id]) => {
@@ -139,13 +140,14 @@ function readUrl() {
     else if (id === "posts-only") $(id).checked = value === "1";
     else if (value !== "near" && [...$(id).options].some((o) => o.value === value)) $(id).value = value;
   });
-  if (VIEWS.includes(params.get("view"))) setView(params.get("view"));
+  const view = params.get("view");
+  if (VIEWS.includes(view) && (view !== "picks" || hasPicks())) setView(view);
 }
 const notice = (text) => { $("notice").textContent = text; };
 /* 分享時的標題，例如「大安區・米其林星級」 */
 function filterLabel() {
   const chosen = (id) => ($(id).value ? $(id).selectedOptions[0].textContent.replace(/ [\d,]+$/, "") : "");
-  return [$("search").value.trim(), chosen("district"), chosen("cuisine"), chosen("price"), chosen("michelin"),
+  return [state.view === "picks" ? "推薦餐廳" : "", $("search").value.trim(), chosen("district"), chosen("cuisine"), chosen("price"), chosen("michelin"),
     $("posts-only").checked ? "有食記" : ""].filter(Boolean).join("・");
 }
 async function share() {
@@ -205,7 +207,68 @@ function locate() {
   { enableHighAccuracy: true, timeout: 12000, maximumAge: 60000 });
 }
 
+/* ---------- 各區推薦 ---------- */
+/* 名次由 pipeline/recommend.py 每天算好；這裡只負責顯示。沿用地區選單，網址與分享就不必另外處理 */
+const PICKS_CITY = "台北市";
+const hasPicks = () => Object.keys(state.picks).length > 0;
+/* 推薦只分行政區；用了其他條件就是要找店，回到列表 */
+function picksFit() {
+  const place = $("district").value;
+  return (!place || place === PICKS_CITY || place in state.picks) && !$("search").value.trim() && !$("fav-only").checked
+    && !$("posts-only").checked && !["cuisine", "price", "michelin"].some((id) => $(id).value);
+}
+function openPicks() {
+  ["search", "cuisine", "price", "michelin"].forEach((id) => { $(id).value = ""; });
+  ["fav-only", "posts-only"].forEach((id) => { $(id).checked = false; });
+  if (!($("district").value in state.picks)) {  // 離開推薦時留在台北市
+    $("district").value = "";
+    state.city = PICKS_CITY;
+    fillDistricts();
+    $("district").value = PICKS_CITY;
+    renderSide();
+  }
+  setView("picks");
+  applyFilters();
+}
+function pickCard(item, i) {
+  const shop = state.byId.get(item.id);
+  const posts = (item.posts || []).map((url) => state.postByUrl.get(url)).filter(Boolean);
+  const place = $("district").value;
+  const address = item.address || (shop && shop.address);
+  const maps = mapsUrl({ name: item.name, address, district: place });
+  const price = (shop && shop.price) || item.price;
+  return `<li class="pick">
+    <h3><span class="rank">${i + 1}</span>${shop ? `<button type="button" data-id="${esc(shop.id)}">${esc(item.name)}</button>` : esc(item.name)}</h3>
+    ${shop ? awardBadge(shop) : ""}
+    ${item.kind || (shop && kindText(shop)) ? `<p class="shop-meta">${esc(item.kind || kindText(shop))}</p>` : ""}
+    <p class="shop-meta">${address ? esc(shortAddress({ address, district: place })) : "地址未取得"}</p>
+    ${item.note ? `<p class="shop-meta">${esc(item.note)}</p>` : ""}
+    ${posts.length ? `<p class="shop-meta">近一年 ${item.authors} 位作者寫過</p><ul class="posts">${posts.map((p) => `<li>${postLink(p)}<p class="note">${esc(postMeta(p))}</p></li>`).join("")}</ul>`
+    : '<p class="note pick-none">近一年沒有採計到食記，依米其林獎項列入。</p>'}
+    <p class="shop-foot"><span class="nowrap">${esc(priceText(price)) || "價位未取得"}</span><a href="${esc(maps)}" target="_blank" rel="noopener">Google 地圖</a></p>
+  </li>`;
+}
+function pickGroup([district, items]) {
+  return `<li class="pick"><h3><button type="button" data-place="${esc(district)}">${esc(district)}</button></h3>
+    <ol class="top">${items.slice(0, 5).map((item) => `<li><span>${esc(item.name)}</span><span class="note">${
+      esc(item.kind || kindText(state.byId.get(item.id) || {}))}</span></li>`).join("")}</ol>
+    <p class="shop-foot"><button type="button" class="text-button" data-place="${esc(district)}" aria-label="看${esc(district)}推薦的 ${items.length} 家">看 ${items.length} 家</button></p></li>`;
+}
+function renderPicks() {
+  const place = $("district").value in state.picks ? $("district").value : "";
+  const items = place ? state.picks[place] : Object.entries(state.picks);
+  $("picks-title").textContent = place ? `${place}推薦 ${items.length} 家` : `台北市 ${items.length} 區推薦`;
+  $("picks-note").textContent = `${place ? "" : "這裡先列每區前 5 家。"}依米其林獎項${state.meta.michelin ? `（${state.meta.michelin.year} 指南）` : ""}與近一年寫過的作者人數排序，不是評分，本站也沒有試吃。星級餐廳每區最多 3 家；近一年沒人寫過的米其林餐廳，第 3 家起排在有兩位作者寫過的店之後。地圖標示為連鎖品牌的店、咖啡店、甜點店與疑似業配的食記不列入。每天重新計算，出發前請向店家確認。`;
+  $("picks-places").querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.place === place)));
+  $("picks-list").innerHTML = `<ol class="picks">${items.map(place ? pickCard : pickGroup).join("")}</ol>`;
+  $("status").textContent = "";
+  $("picks-back").textContent = `看${place || $("district").value}全部店家`;
+  $("to-map").hidden = $("reset").hidden = true;
+  $("share").hidden = false;
+}
+
 function applyFilters() {
+  if (state.view === "picks" && !picksFit()) setView("list");
   const words = $("search").value.trim().split(/\s+/).map(fold).filter(Boolean);
   syncCity();
   const district = $("district").value;
@@ -236,7 +299,8 @@ function applyFilters() {
   writeUrl();
   renderList();
   renderLatest();
-  if (state.view !== "list") renderMap();
+  if (state.view === "picks") renderPicks();
+  else if (state.view !== "list") renderMap();
 }
 
 function shopRow(r) {
@@ -342,13 +406,18 @@ function renderMap() {
 }
 
 function setView(view) {
+  const leaving = state.view === "picks" && view !== "picks";
   state.view = view;
   document.querySelector(".layout").dataset.view = view;
   document.querySelectorAll(".views button").forEach((b) =>
     b.setAttribute("aria-pressed", String(b.dataset.view === view)));
-  $("map-wrap").hidden = view === "list";
+  const picks = view === "picks";
+  $("to-picks").setAttribute("aria-pressed", String(picks));
+  $("picks").hidden = $("picks-back").hidden = !picks;
+  if (leaving) renderList();
+  $("map-wrap").hidden = view === "list" || picks;
   $("to-map").hidden = !(state.list.length && $("michelin").value && view === "list");
-  if (view !== "list") renderMap();
+  if (view !== "list" && !picks) renderMap();
   writeUrl();
 }
 
@@ -506,6 +575,7 @@ function openDetail(id) {
     $("fav-btn").setAttribute("aria-pressed", String(faved));
     $("fav-btn").textContent = faved ? "已收藏" : "收藏";
     renderList();
+    if (state.view === "picks") renderPicks();
   });
   if (!$("detail").open) $("detail").showModal();
   $("detail").scrollTop = 0;
@@ -569,10 +639,11 @@ function openFromHash() {
 }
 
 async function init() {
+  let data;
   try {
     const resp = await fetch("data/restaurants.json");
     if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-    const data = await resp.json();
+    data = await resp.json();
     state.meta = data.meta || {};
     state.shops = data.restaurants || [];
     state.latest = data.latest_posts || [];
@@ -582,7 +653,8 @@ async function init() {
   }
   Object.entries(state.meta.cities || {}).forEach(([city, districts]) => districts.forEach((d) => state.cityOf.set(d, city)));
   state.shops.forEach((r) => { r._city = cityText(r.district); });
-  state.latest.forEach((p) => { p._text = fold([p.title, p.city, p.address, p.source, p.author].join(" ")); });
+  state.picks = Object.fromEntries(Object.entries((data.recommendations || {})[PICKS_CITY] || {}).filter(([, items]) => items.length));
+  state.latest.forEach((p) => { state.postByUrl.set(p.url, p); p._text = fold([p.title, p.city, p.address, p.source, p.author].join(" ")); });
   const collator = new Intl.Collator("zh-Hant-TW");
   [...state.shops].sort((a, b) => collator.compare(a.name, b.name)).forEach((r, i) => { r._order = i; });
   state.shops.forEach((r) => { prepare(r); state.byId.set(r.id, r); });
@@ -593,6 +665,9 @@ async function init() {
     m.ptt_updated_at || m.osm_updated_at ? `${m.ptt_updated_at || m.osm_updated_at} 更新` : "",
   ].filter(Boolean).map((part) => `<span>${esc(part)}</span>`).join(" · ");
   if ($("sort").value === "near") $("sort").value = "score";  // 有些瀏覽器重新整理時會還原選單
+  $("to-picks").hidden = !hasPicks();
+  $("picks-places").innerHTML = ["", ...Object.keys(state.picks)].map((d) =>
+    `<button type="button" data-place="${esc(d)}" aria-pressed="false">${esc(d) || "全部"}</button>`).join("");
   fillFilters(); readUrl(); applyFilters(); renderSide(); keyStatus();
 
   let timer;
@@ -607,7 +682,19 @@ async function init() {
     renderSide();
     applyFilters();
   });
+  $("to-picks").addEventListener("click", () => (state.view === "picks" ? setView("list") : openPicks()));
+  $("picks-back").addEventListener("click", () => { setView("list"); $("to-picks").focus({ preventScroll: true }); });
+  $("picks").addEventListener("click", (e) => {
+    const button = e.target.closest("button[data-place]");
+    if (!button) return;
+    $("district").value = button.dataset.place || PICKS_CITY;
+    applyFilters();
+    if (button.isConnected) return;
+    $("picks-places").querySelector('[aria-pressed="true"]').focus({ preventScroll: true });
+    $("picks").scrollIntoView({ block: "start" });
+  });
   $("sort").addEventListener("change", () => {
+    if (state.view === "picks") setView("list");
     if ($("sort").value !== "near") { applyFilters(); return; }
     $("sort").value = state.sort;  // 定位成功後才換成依距離
     if (!state.here) { locate(); return; }
@@ -615,8 +702,10 @@ async function init() {
     applyFilters();
   });
   $("near").addEventListener("click", () => {
+    const picks = state.view === "picks";
+    if (picks) setView("list");
     if (!state.here) { locate(); return; }
-    if ($("sort").value === "near") setHere(null);
+    if ($("sort").value === "near" && !picks) setHere(null);
     else sortByNear();
     applyFilters();
   });

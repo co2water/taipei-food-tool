@@ -18,13 +18,19 @@ SERVER = [sys.executable, "-m", "taipei_food_mcp.server"]
 async def exercise(target, label):
     async with Client(target) as client:
         tools = {t.name: t for t in (await client.list_tools()).tools}
-        assert set(tools) == {"search_restaurants", "get_restaurant", "search_food_posts", "list_options"}, tools
+        assert set(tools) == {"search_restaurants", "get_restaurant", "search_food_posts", "list_options",
+                              "recommend_restaurants"}, tools
         assert all(t.annotations.read_only_hint and t.description for t in tools.values())
         options = (await client.call_tool("list_options", {})).structured_content
         found = (await client.call_tool("search_restaurants", {"limit": 3})).structured_content
         shop = (await client.call_tool("get_restaurant",
                                        {"restaurant_id": found["restaurants"][0]["id"]})).structured_content
         posts = (await client.call_tool("search_food_posts", {"limit": 2})).structured_content
+        picks = (await client.call_tool("recommend_restaurants", {"district": "大安區"}))
+        if picks.is_error:  # 範例資料沒有各區推薦
+            assert "search_restaurants" in picks.content[0].text, picks
+        else:
+            assert 1 <= len(picks.structured_content["recommendations"][0]["restaurants"]) <= 10, picks
         bad = await client.call_tool("search_restaurants", {"district": "澎湖"})  # 不在涵蓋範圍
         assert bad.is_error and "台北市" in bad.content[0].text, bad
         assert shop["restaurant"]["google_maps"] and "total" in posts

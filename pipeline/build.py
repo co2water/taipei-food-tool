@@ -20,10 +20,10 @@ from pathlib import Path
 if __package__ in (None, ""):  # 允許 python3 pipeline/build.py 直接執行
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
     from pipeline import (cities, extract, geo, locate, matching, merge, michelin, placeid, prices,
-                          scoring, summarize, tidy)
+                          recommend, scoring, summarize, tidy)
 else:
-    from . import (cities, extract, geo, locate, matching, merge, michelin, placeid, prices, scoring,
-                   summarize, tidy)
+    from . import (cities, extract, geo, locate, matching, merge, michelin, placeid, prices, recommend,
+                   scoring, summarize, tidy)
 
 ROOT = Path(__file__).resolve().parent.parent
 BLOG_THRESHOLD = 0.85
@@ -100,6 +100,8 @@ def build(seed_path, feed, out_path, queue_path, today=None, osm_pois=None,
             restaurants, place_id_search, today=today)
 
     # 帶 scope 的是 collectors/blogs.py 已判定過地點的文章，走店名＋地點佐證的配對
+    for article in feed.get("blog_articles", []):  # 標題寫明漲價的，不用內文裡的舊價
+        article["price"] = prices.raised(article.get("title")) or article.get("price")
     located = [a for a in feed.get("blog_articles", [])
                if "scope" in a and extract.is_food_post(a.get("title"))]
     blog_items = enrich_articles([a for a in feed.get("blog_articles", [])
@@ -134,7 +136,7 @@ def build(seed_path, feed, out_path, queue_path, today=None, osm_pois=None,
     matched_blog, queue_blog = matching.match_items(named_blog, restaurants, BLOG_THRESHOLD)
     matched_ptt, queue_ptt = matching.match_items(named_ptt, restaurants, PTT_THRESHOLD)
     if live_meta is not None:
-        locator = locate.Locator(restaurants)
+        locator = locate.Locator(restaurants, recommend.load()["districts"])
         in_scope = [a for a in located if a["scope"] in cities.CITIES]
         out_of_scope += [a for a in located if a["scope"] == "outside"]
         # 懶人包一篇寫很多家，不歸給任何一家，只列在最新食記
@@ -225,6 +227,10 @@ def build(seed_path, feed, out_path, queue_path, today=None, osm_pois=None,
                                         if i["url"] in linked else {})}
             for i in sorted(ptt_items + blog_items, key=lambda i: i.get("date") or "", reverse=True)]
         output["restaurants"] = [tidy.compact(r) for r in restaurants]
+        output["recommendations"] = recommend.build(output)
+        for district, picks in output["recommendations"].get(recommend.CITY, {}).items():
+            if len(picks) < recommend.PER_DISTRICT:
+                print(f"各區推薦：{district}只有 {len(picks)} 家有依據", file=sys.stderr)
         indent = None
     out_path = Path(out_path)
     out_path.parent.mkdir(parents=True, exist_ok=True)

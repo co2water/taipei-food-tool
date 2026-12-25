@@ -23,7 +23,8 @@ INSTRUCTIONS = (
     "for example 台中市 or 宜蘭縣. Same-named districts carry the city: 台中大安區, 新竹東區, 基隆信義區, 嘉義東區; plain 大安區 is Taipei's. "
     "Shops come with links to the past year's reviews on PTT Food and Taiwanese food blogs. Data is in Traditional Chinese: "
     "query with Traditional Chinese words. Typical flow: search_restaurants, then get_restaurant for phone, hours "
-    "and review links. Many shops are missing from OpenStreetMap, so when a shop is not found try search_food_posts. "
+    "and review links. For open questions like where to eat in a Taipei district, start with recommend_restaurants (Taipei City only); it ranks by MICHELIN award and number of reviewers, so present it as that, not as a rating. "
+    "Many shops are missing from OpenStreetMap, so when a shop is not found try search_food_posts. "
     "Only post titles and facts are available, never the review text: do not describe what a review says beyond its "
     "title; give the user the link instead of fetching it yourself (robots.txt on PTT and on some blogs asks AI agents not to). review_authors counts people who wrote about a shop, it is not a quality rating. "
     "price_per_person is null for most shops: that means unknown, never cheap or expensive. When estimated is true it "
@@ -78,6 +79,15 @@ def get_restaurant(
 ) -> dict[str, Any]:
     """一家店的地址、電話、營業時間、座標、地圖連結，以及近一年的食記連結。"""
     return _call(core.get_restaurant, restaurant_id)
+
+
+@server.tool(title="各區推薦", annotations=READ_ONLY)
+def recommend_restaurants(
+    district: Annotated[str | None, Field(description="台北市的行政區，例如「大安區」；不給就是 12 區都列")] = None,
+    limit: Annotated[int | None, Field(description="每區幾家；不給時單一行政區 10 家、全部 12 區各 3 家", ge=1, le=10)] = None,
+) -> dict[str, Any]:
+    """台北市各行政區推薦的餐廳（每區最多 10 家），依米其林獎項與近一年寫過的作者人數排序，附食記連結。目前只有台北市。"""
+    return _call(core.recommend_restaurants, district, limit)
 
 
 @server.tool(title="找食記", annotations=READ_ONLY)

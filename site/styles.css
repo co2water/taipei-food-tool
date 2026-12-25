@@ -146,6 +146,32 @@ dd .award { font-size: 17px; }
   .shop:hover .shop-name, #ranking-list button:hover { color: var(--link); }
 }
 
+/* ---------- 各區推薦 ---------- */
+.to-picks { display: block; margin: 18px auto 0; min-height: 44px; padding: 9px 22px; border: 1px solid var(--link); background: none; color: var(--link); }
+.to-picks[aria-pressed="true"] { background: var(--fill); border-color: var(--fill); color: var(--on-fill); }
+.layout[data-view="picks"] { grid-template-columns: minmax(0, 1fr); }
+.layout[data-view="picks"] .shops, .layout[data-view="picks"] .more, .layout[data-view="picks"] aside, .layout[data-view="picks"] #status { display: none; }
+#picks { scroll-margin-top: 80px; }
+#picks > h2 { font-size: 34px; line-height: 1.2; }
+#picks > .note { max-width: 46em; margin-top: 8px; }
+.places { display: flex; flex-wrap: wrap; gap: 8px; margin: 20px 0; }
+.places button { min-height: 44px; padding: 8px 16px; border: 1px solid var(--control-line); background: var(--chip); color: var(--ink); font-size: 15px; }
+.places button[aria-pressed="true"] { background: var(--selected); border-color: var(--selected); color: var(--on-selected); }
+.picks { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(320px, 100%), 1fr)); gap: 16px; }
+.pick { display: flex; flex-direction: column; min-width: 0; padding: 20px 22px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--card); }
+.pick h3 { display: flex; align-items: baseline; gap: 10px; font-size: 19px; line-height: 1.35; overflow-wrap: anywhere; }
+.pick h3 button { margin: -10px 0; padding: 10px 0; background: none; border-radius: 0; color: inherit; font-weight: 600; text-align: left; }
+.pick h3 button:hover { color: var(--link); }
+.rank { min-width: 1.2em; color: var(--muted); font-variant-numeric: tabular-nums; }
+.pick .posts, .pick-none { margin-top: 10px; border-top: 1px solid var(--line); }
+.pick-none { padding-top: 12px; }
+.pick .posts li { padding-block: 10px; }
+.pick .posts a { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-size: 15px; }
+.top { margin-top: 8px; }
+.top li { display: flex; justify-content: space-between; gap: 12px; padding-block: 8px; border-top: 1px solid var(--line); font-size: 15px; }
+.top li:first-child { border-top: 0; }
+.top .note { text-align: right; }
+
 /* ---------- 側欄 ---------- */
 aside { display: grid; gap: 16px; padding-top: 33px; }
 aside > * { padding: 22px 24px; min-width: 0; }
@@ -229,6 +255,9 @@ footer { display: grid; gap: 8px; padding: 28px var(--gutter) 56px; border-top: 
   .layout[data-view="both"] #map { height: 42vh; min-height: 260px; }
   .shops { gap: 12px; }
   .shop { min-height: 0; padding: 16px 18px; }
+  .picks { gap: 12px; }
+  .pick { padding: 16px 18px; }
+  #picks { scroll-margin-top: 12px; }
   aside { padding-top: 0; }
   aside h2 { scroll-margin-top: 16px; }
 }
@@ -242,7 +271,8 @@ footer { display: grid; gap: 8px; padding: 28px var(--gutter) 56px; border-top: 
   .cities button { font-size: 16px; }
   dialog { width: 100%; max-height: calc(100% - 40px); margin-bottom: 0; border-radius: var(--card) var(--card) 0 0; }
   #detail-content { padding: 28px 20px 36px; }
-  dialog h2 { font-size: 28px; }
+  dialog h2, #picks > h2 { font-size: 28px; }
+  .places button { padding-inline: 13px; }
 }
 @media (prefers-reduced-motion: reduce) {
   button, .link-button { transition: none; }

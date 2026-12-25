@@ -1,0 +1,175 @@
+"""各區推薦：依據、名額、食記對店家、輸出欄位。全部離線。"""
+import unittest
+
+from pipeline import locate, prices, recommend
+from pipeline.cities import CITIES
+from taipei_food_mcp import core
+
+D = "大安區"
+
+
+def post(n, title, author=None, **extra):
+    return {"title": title, "url": f"https://a.example/{n}", "date": f"2026-11-{n % 28 + 1:02d}",
+            "source": author or f"部落格{n}", "district": D, **extra}
+
+
+def shop(n, name, posts=(), award=None, **extra):
+    out = {"id": f"node-{n}", "name": name, "district": D, "address": f"台北市大安區測試路{n}號", "cuisine": ["台式"],
+           "articles": list(posts), **extra}
+    if award:
+        out["michelin"] = {"award": award, "year": 2026}
+    return out
+
+
+def names(shops=(), posts=(), listed=(), **kw):
+    return [x["name"] for x in recommend.pick(D, list(shops), list(posts), listed, **kw)]
+
+
+class TestPick(unittest.TestCase):
+    def test_order_by_award_and_authors(self):
+        shops = [shop(1, "甲小館", [post(1, "甲小館")]),
+                 shop(2, "乙小館", [post(2, "乙小館"), post(3, "乙小館")]),
+                 shop(3, "丙小館", [post(4, "丙小館")], award="bib"),
+                 shop(4, "丁小館")]  # 沒有依據
+        self.assertEqual(names(shops), ["丙小館", "乙小館", "甲小館"])
+
+    def test_same_author_counts_once(self):
+        shops = [shop(1, "甲小館", [post(1, "甲小館", "同一人"), post(2, "甲小館", "同一人")]),
+                 shop(2, "乙小館", [post(3, "乙小館"), post(4, "乙小館")])]
+        picked = recommend.pick(D, shops, [])
+        self.assertEqual([(x["name"], x["authors"]) for x in picked], [("乙小館", 2), ("甲小館", 1)])
+
+    def test_left_out(self):
+        written = lambda n, title="好吃", **kw: [post(n, title, **kw)]
+        shops = [shop(1, "連鎖鍋", written(1), chain=True), shop(2, "歇業館", written(2), info={"status": "已歇業"}),
+                 shop(3, "某某咖啡", written(3)), shop(4, "甜甜屋", written(4), cuisine=["甜點"]),
+                 shop(5, "業配館", written(5, sponsored=True)), shop(6, "合輯館", written(6, roundup=True)),
+                 shop(7, "雷店館", written(7, "雷店館 踩雷了")), shop(8, "好好館", written(8))]
+        self.assertEqual(names(shops), ["好好館"])
+
+    def test_praise_is_not_complaint(self):
+        shops = [shop(1, "甲小館", [post(1, "甲小館 不踩雷")]), shop(2, "乙小館", [post(2, "乙小館 從沒讓人失望")]),
+                 shop(3, "丙小館", [post(3, "丙小館 令人失望")])]
+        self.assertEqual(sorted(names(shops)), ["乙小館", "甲小館"])
+
+    def test_award_only_after_two_authors(self):
+        shops = [shop(n, f"指南{n}館", award="bib") for n in range(1, 5)] + [shop(5, "熱門館", [post(1, "x"), post(2, "x")])]
+        self.assertEqual(names(shops)[2], "熱門館")
+
+    def test_limits(self):
+        stars = [shop(n, f"星{n}號館", [post(n, "x")], award="star1") for n in range(1, 6)]
+        self.assertEqual(len(names(stars)), recommend.MAX_STARRED)
+        guide = [shop(n, f"指南{n}館", award="bib") for n in range(1, 8)]
+        self.assertEqual(len(names(guide)), recommend.MAX_UNWRITTEN)
+        many = [shop(n, f"多家{n}館", [post(n, "x")]) for n in range(1, 15)]
+        self.assertEqual(len(names(many)), 10)
+
+    def test_one_branch_per_brand(self):
+        shops = [shop(1, "甲小館", [post(1, "x")], branch="南店"), shop(2, "甲小館", [post(2, "x")], branch="北店")]
+        self.assertEqual(len(names(shops)), 1)
+
+
+class TestPostsWithoutShop(unittest.TestCase):
+    AT = {"address": "台北市大安區瑞安街9號"}
+
+    def test_two_authors_same_door(self):
+        posts = [post(1, "【大安美食】阿水食堂｜隱藏巷弄的好味道", **self.AT), post(2, "阿水食堂 必點三道菜", **self.AT)]
+        picked = recommend.pick(D, [], posts)
+        self.assertEqual([(x["name"], x["authors"], x["address"]) for x in picked], [("阿水食堂", 2, self.AT["address"])])
+        self.assertNotIn("id", picked[0])
+        self.assertEqual(names(posts=posts[:1]), [])  # 只有一位作者，店名沒人核對過就不列
+        other = [posts[0], post(3, "完全另一家 春風小吃", **self.AT)]  # 同一棟樓的兩家店
+        self.assertEqual(names(posts=other), [])
+
+    def test_generic_words_are_not_names(self):
+        for word in ("牛肉麵", "大安區美食", "捷運大安站"):
+            posts = [post(1, f"{word}｜甲甲甲", **self.AT), post(2, f"{word}｜乙乙乙", **self.AT)]
+            self.assertEqual(names(posts=posts), [], word)
+
+    def test_places_are_not_names(self):
+        for place in ("士林夜市", "公館水源市場", "JR東日本大飯店"):
+            posts = [post(1, f"{place}｜阿嬤蚵仔煎", **self.AT), post(2, f"{place}｜小李滷味", **self.AT)]
+            self.assertEqual(names(posts=posts), [], place)
+
+    def test_joins_shop_on_map(self):
+        posts = [post(1, "小品雅廚｜江浙菜", **self.AT), post(2, "小品雅廚 必點", **self.AT)]
+        picked = recommend.pick(D, [shop(1, "小品雅廚", award="selected")], posts)  # 門牌不同、店名相同
+        self.assertEqual([(x["id"], x["authors"]) for x in picked], [("node-1", 2)])
+        same_door = shop(2, "小品餐廳", address=self.AT["address"])  # 地圖上還沒有任何食記
+        self.assertEqual([x.get("id") for x in recommend.pick(D, [same_door], posts)], ["node-2"])
+        self.assertEqual(names([{**same_door, "chain": True}], posts), [])
+        picked = recommend.pick(D, [shop(3, "賀加小吃")], [post(3, "賀加小吃店 煲仔飯")], [{"name": "賀加小吃店"}])
+        self.assertEqual([x.get("id") for x in picked], ["node-3"])
+
+    def test_listed_address_wins(self):
+        listed = [{"name": "搬家館", "id": "node-1", "address": "台北市大安區新路2號"}]
+        self.assertEqual(recommend.pick(D, [shop(1, "搬家館", [post(1, "搬家館")])], [], listed)[0]["address"], "台北市大安區新路2號")
+
+    def test_listed_name(self):
+        listed = [{"name": "阿水食堂", "match": ["阿水"], "kind": "家常菜", "note": "請先確認。"}]
+        picked = recommend.pick(D, [], [post(1, "大安 阿水好吃")], listed)
+        self.assertEqual((picked[0]["name"], picked[0]["kind"], picked[0]["note"]), ("阿水食堂", "家常菜", "請先確認。"))
+        self.assertEqual(names(listed=listed), [])  # 食記過期後自動退出
+
+    def test_listed_name_joins_shop(self):
+        shops = [shop(1, "查記牛肉麵", [post(1, "查記")])]
+        picked = recommend.pick(D, shops, [post(2, "查記麵館 紅燒")], [{"name": "查記麵館", "id": "node-1"}])
+        self.assertEqual([(x["name"], x["id"], x["authors"]) for x in picked], [("查記麵館", "node-1", 2)])
+
+
+class TestLinking(unittest.TestCase):
+    def find(self, title, **kw):
+        shops = [{"id": "node-1", "name": "查記牛肉麵", "district": "信義區", "lat": 25.03, "lng": 121.56},
+                 {"id": "node-2", "name": "青菜園", "district": "北投區", "lat": 25.17, "lng": 121.54}]
+        listed = {"信義區": [{"name": "查記麵館", "id": "node-1"}, {"name": "沒上地圖", "id": "node-9"}]}
+        return (locate.Locator(shops, listed).find({"title": title, **kw})[0] or {}).get("id")
+
+    def test_listed(self):
+        self.assertEqual(self.find("【信義】查記麵館 皮蛋麵", district="信義區"), "node-1")
+        self.assertEqual(self.find("查記麵館", scope="taipei"), "node-1")
+        self.assertIsNone(self.find("查記麵館", district="大安區"))
+        self.assertIsNone(self.find("查記麵館", scope="taichung"))
+
+    def test_only_compared(self):
+        self.assertEqual(self.find("青菜園 土雞", district="北投區"), "node-2")
+        self.assertIsNone(self.find("網友盛讚「有贏青菜園，三菜一湯」", district="北投區"))
+
+    def test_raised_price(self):
+        self.assertEqual(prices.extract("午餐Buffet｜從690元漲到1200元", "一人 690 元")["amount"], 1200)
+        self.assertIsNone(prices.raised("從 5 家漲到 10 家"))
+
+
+class TestListedFile(unittest.TestCase):
+    def test_valid(self):
+        listed = recommend.load()["districts"]
+        self.assertEqual(set(listed), set(CITIES["taipei"]["areas"]["台北市"]))
+        for district, items in listed.items():
+            self.assertEqual(len({i["name"] for i in items}), len(items), district)
+            for item in items:
+                self.assertLessEqual(set(item), {"name", "id", "match", "kind", "address", "note"}, item)
+                self.assertTrue(all(len(w) >= 2 for w in item.get("match", [item["name"]])), item)
+
+
+class TestTool(unittest.TestCase):
+    def test_recommend(self):
+        shops = [shop(1, "甲小館", [post(1, "甲小館")], award="bib")]
+        posts = [post(1, "甲小館", restaurant_id="node-1"), post(2, "阿水食堂 一"), post(3, "阿水食堂 二")]
+        payload = {"meta": {"cities": {"台北市": [D, "信義區"], "台中市": ["台中西區"]}}, "restaurants": shops, "latest_posts": posts}
+        payload["recommendations"] = recommend.build(payload, {D: [{"name": "阿水食堂"}]})
+        store = core.Store(source="unused")
+        store.index = lambda index=core.Index(payload): index
+        out = core.recommend_restaurants(store, "大安")
+        rows = out["recommendations"][0]["restaurants"]
+        self.assertEqual([(r["rank"], r["name"], r["review_authors"]) for r in rows], [(1, "甲小館", 1), (2, "阿水食堂", 2)])
+        self.assertEqual((rows[0]["id"], rows[1]["on_map"], len(rows[1]["reviews"])), ("node-1", False, 2))
+        self.assertEqual(len(core.recommend_restaurants(store, "台北市")["recommendations"]), 2)
+        with self.assertRaisesRegex(core.FoodError, "只有台北市"):
+            core.recommend_restaurants(store, "台中市")
+        payload.pop("recommendations")
+        store.index = lambda index=core.Index(payload): index
+        with self.assertRaises(core.FoodError):
+            core.recommend_restaurants(store)
+
+
+if __name__ == "__main__":
+    unittest.main()

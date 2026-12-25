@@ -66,10 +66,11 @@ uvx --from git+https://github.com/co2water/taipei-food-tool taipei-food-mcp --ht
 | `search_restaurants` | 依店名、路名、行政區、菜系、每人費用、米其林獎項或座標附近找店 |
 | `get_restaurant` | 一家店的地址、電話、營業時間、地圖與食記連結 |
 | `search_food_posts` | 找近一年食記，含地圖還沒收錄的店；可分來源、每人費用、排除疑似業配 |
+| `recommend_restaurants` | 台北市各行政區推薦，每區最多 10 家，附依據與食記連結 |
 | `list_options` | 行政區、菜系、來源清單與資料日期 |
 
 可以這樣問：「永康街附近 500 公尺有什麼牛肉麵？」「最近一個月信義區有哪些新食記，不要業配。」
-「信義區每人 500 以下的火鍋有哪些？」「大安區有哪些米其林一星？」
+「大安區推薦 10 家餐廳」「信義區每人 500 以下的火鍋有哪些？」「大安區有哪些米其林一星？」
 
 MCP 只回傳標題、事實與連結，不含食記內文。`TAIPEI_FOOD_DATA` 可指向自己的 `restaurants.json`（網址或路徑）。
 
@@ -87,6 +88,7 @@ pipeline/            Python 資料管線（標準函式庫，零依賴）
   addresses.py       地址與電話的抽取、門牌比對
   prices.py          每人費用的判讀與推估
   cities.py          涵蓋的城市與行政區；要加城市從這裡開始
+  recommend.py       台北市各區推薦（每區 10 家）
   michelin.py        把米其林名單標到店家上，補上 OSM 沒收錄的店
   locate.py          用現有店名比對標題，以電話、門牌、行政區佐證
   tidy.py            菜系整理、穩定 id、輸出精簡檔
@@ -99,7 +101,7 @@ pipeline/            Python 資料管線（標準函式庫，零依賴）
   build.py           CLI：seed + 收集結果 -> site/data/restaurants.json
 taipei_food_mcp/     MCP 伺服器（獨立套件，唯一需要安裝依賴的部分）
 site/                靜態前端（vanilla HTML/CSS/JS，無建置步驟）
-data/                curated.json 為自己策展的店；michelin.json 為米其林名單；seed.json 與 sample-* 為虛構範例；
+data/                curated.json 為自己策展的店；michelin.json 為米其林名單；recommend.json 為各區推薦的店名對照；seed.json 與 sample-* 為虛構範例；
                      *-districts.json 為各城市行政區界線；review-queue.json（不進 repo）為人工審核佇列
 tests/               unittest（fixture 離線測試）
 .github/workflows/   CI 測試 + 每日建置並部署 GitHub Pages
@@ -218,6 +220,16 @@ python3 -m pipeline.build --fetch-osm --fetch-ptt --rss-url <RSS> --summarize ol
 都沒有就是「價位未取得」，篩選時不列出，並顯示少列了幾家。規則在 `pipeline/prices.py`，
 資料檔存有實際金額，要改級距只需改 `LOW_MAX`、`MID_MAX` 和前端的 `PRICE_TIERS`。
 只抽取金額，不保存內文。Google 的價位資料依條款不能保存，所以沒有使用。
+
+## 各區推薦
+
+目前只有台北市 12 區，每區最多 10 家，每次建置由 `pipeline/recommend.py` 重新計算：
+
+- 依據只有兩項：米其林獎項，以及近一年有幾位不同作者寫過（部落格與 PTT）。這不是評分，本站也沒有試吃。
+- 疑似業配、懶人包、遊記和負評標題的食記不計；地圖標示為連鎖品牌的店、咖啡店、甜點店、標示歇業或暫停營業的店不列。有分店的餐廳仍可能列入。
+- 星級餐廳每區最多 3 家；只有米其林、近一年沒人寫過的店最多 4 家，第 3 家起排在有兩位作者寫過的店之後。同分時非星級的先，再看最近的食記日期。
+- 名次由程式計算。`data/recommend.json` 是人工整理的店名對照，用來認出食記在寫哪一家、補招牌、地址與提醒。地圖沒收錄的店，要列在這個檔，或同一門牌有兩位作者寫到同一個店名，才會成為候選。食記滿一年退出資料後，店家也會自動退出推薦。
+- 依據不多：約一半的店近一年只有一位作者寫過，內湖、文山、南港、萬華、北投尤其如此；有依據的店不足 10 家時就少列。
 
 ## 米其林標註
 

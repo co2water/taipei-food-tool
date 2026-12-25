@@ -32,6 +32,8 @@ _SET_AFTER = re.compile(_RANGE + r"\s*(?P<unit>元|塊)?(?P<gap>[^\d\n。!?;]{0,
 _ADULT = re.compile(r"(?:成人|大人|全票)(?P<gap>[^\d\n。!?;]{0,6}?)" + _RANGE + r"\s*(?P<unit>元|塊)?")
 _MENU = re.compile(r"(?:NT\$?|NTD|\$)\s*(?P<c>\d{1,2},\d{3}|\d{2,5})(?!\d)|(?<![\d,.])(?P<d>\d{1,2},\d{3}|\d{2,5})\s*(?:元|塊)(?!\s*(?:起跳)?\s*(?:折|抵|優惠券))")
 
+_RAISED = re.compile(r"\d\s*(?:元|塊)?\s*(?:調漲|漲價|漲)(?:到|至|成|為)\s*" + _CUR + r"(?P<c>\d{1,2},\d{3}|\d{3,5})(?!\d)")
+
 # 不是餐點本身的費用，或不是一個人的份
 _NOT_MEAL = re.compile(r"低消|最低消費|包廂|包場|訂金|訂位|鍋底|湯底|茶資|茶水|茶位|水資|白飯|清潔|服務費|開瓶|醬料|小菜|加價|加點|加購|"
                        r"加\s*$|(?<!差不)多\s*$|停車|折抵|優惠|現折|折價|省|送|禮券|紅包|外送|滿\s*$|兒童|小孩|孩童|幼兒|"
@@ -103,10 +105,19 @@ def menu_prices(text):
     return found
 
 
+def raised(title):
+    """「從690元漲到1200元」：用漲價後的金額；標題沒這樣寫回 None。"""
+    match = _RAISED.search(unicodedata.normalize("NFKC", title or ""))
+    amount = _number(match["c"]) if match else 0
+    return {"tier": tier(amount), "basis": "stated", "amount": amount} if MIN_AMOUNT <= amount <= MAX_AMOUNT else None
+
+
 def extract(title, text):
     """由一篇食記判斷每人費用，回傳 {"tier", "basis"[, "amount"]} 或 None。"""
     title = unicodedata.normalize("NFKC", title or "")
     text = unicodedata.normalize("NFKC", text or "")
+    if raised(title):
+        return raised(title)
     stated = _stated(title) or _stated(text)
     items = menu_prices(text)
     if stated:

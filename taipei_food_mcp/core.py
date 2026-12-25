@@ -139,6 +139,7 @@ class Index:
             self.posts = sorted(({**p, "restaurant_id": r["id"]} for r in self.shops for p in _posts_of(r)),
                                 key=lambda p: p.get("date") or "", reverse=True)
         self.by_id = {r["id"]: r for r in self.shops}
+        self.picks = payload.get("recommendations") or {}  # {市: {行政區: [推薦]}}
         # 舊資料沒有 meta.cities，視為只有台北市
         cities = self.meta.get("cities") or {"台北市": sorted({r["district"] for r in self.shops if r.get("district")})}
         self.city_of = {d: city for city, districts in cities.items() for d in districts}
@@ -364,6 +365,53 @@ def get_restaurant(store, restaurant_id):
     out["reviews"] = [_post(p, index) for p in _posts_of(r)]
     return _envelope(store, index, restaurant=out,
                      note="營業時間是 OpenStreetMap 格式（Mo=週一…Su=週日），可能過時；沒寫星期代表來源未說明公休日；有 checked 的店是在該日期對照來源查證的。出發前請向店家確認。")
+
+
+PICKS_NOTE = ("排序依米其林獎項與近一年寫過的作者人數，不是評分，本站也沒有試吃；星級每區最多 3 家，"
+              "近一年沒人寫過的米其林餐廳每區最多 4 家，第 3 家起排在有兩位作者寫過的店之後。地圖標示為連鎖品牌的店、咖啡店、"
+              "甜點店與疑似業配的食記不列入。review_authors 是 0 的店只依米其林列入，是 1 的店依據較少。出發前請向店家確認。")
+
+
+def recommend_restaurants(store, district=None, limit=None):
+    """各區推薦；沒給行政區或給整個市時，每區只列前幾家。"""
+    index = store.index()
+    if not index.picks:
+        raise FoodError("目前的資料沒有各區推薦，請改用 search_restaurants。")
+    place = index.district(district)
+    areas = {d: items for city, districts in index.picks.items() for d, items in districts.items()
+             if place in (None, city, d)}
+    if not areas:
+        raise FoodError(f"各區推薦目前只有{'、'.join(index.picks)}，沒有「{district}」。"
+                        "可改用 search_restaurants（with_reviews_only 或 michelin）。")
+    limit = max(1, min(10, int(limit))) if limit is not None else 10 if len(areas) == 1 else 3
+    posts = {p["url"]: p for p in index.posts}
+
+    def row(rank, item):
+        shop = index.by_id.get(item.get("id"))
+        out = {"rank": rank, "name": _clean(item["name"], 80)}
+        if shop:
+            full = _shop(shop, index=index)
+            out.update({k: full[k] for k in ("id", "cuisine", "address", "michelin", "price_per_person", "page") if k in full})
+        else:
+            out.update(on_map=False, address=None)
+        if item.get("kind"):
+            out["known_for"] = _clean(item["kind"], 40)
+        if item.get("address"):
+            out["address"] = _clean(item["address"], 120)
+        if not out.get("price_per_person"):
+            out["price_per_person"] = _price(item.get("price"))
+        out["review_authors"] = item.get("authors", 0)
+        found = [posts[u] for u in item.get("posts", ()) if u in posts][:3 if len(areas) == 1 else 1]
+        out["reviews"] = [{k: v for k, v in _post(p, index).items() if k in ("title", "url", "date", "source")} for p in found]
+        if item.get("note"):
+            out["note"] = _clean(item["note"], 120)
+        return out
+
+    body = {"recommendations": [{"district": d, "restaurants": [row(i + 1, x) for i, x in enumerate(items[:limit])]}
+                                for d, items in areas.items()], "note": PICKS_NOTE}
+    if len(areas) > 1 and limit < 10:
+        body["hint"] = f"每區只列前 {limit} 家；給 district 可看該區完整推薦。"
+    return _envelope(store, index, **body)
 
 
 def search_food_posts(store, query="", district=None, source="all", since_days=365,

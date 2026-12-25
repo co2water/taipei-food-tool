@@ -110,6 +110,12 @@ _LEADING_PLACE_RE = re.compile(
     "(?:%s)" % "|".join(re.escape(_fold(w)) for w in sorted(_PLACE_WORDS, key=len, reverse=True)))
 
 
+def only_compared(name, title):
+    """標題只拿這家店來比較（「有贏青菜園」），寫的是別家。"""
+    before = [title[:m.start()] for m in re.finditer(re.escape(name), title)]
+    return bool(before) and all(re.search("(?:贏|不輸|勝過|打敗|超越|媲美|(?<!必)比)[「『【 ]?$", b) for b in before)
+
+
 def fold(text):
     """字形正規化（全半形、繁簡常見字、大小寫），不去分店、不去括號。"""
     text = _fold(unicodedata.normalize("NFKC", str(text or "")))
