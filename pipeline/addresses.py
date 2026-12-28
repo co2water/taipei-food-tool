@@ -49,13 +49,23 @@ def _key(match):
                      _number(match["alley"]), _number(match["no"])))
 
 
+def door_key(address):
+    """和 street_key 一樣，但「之 1」也算進去（「18之1號」是「…|18-1」）：鄉下的之幾號可以差好幾百公尺。"""
+    match = _street(re.sub(rf"號\s*之\s*({_NUM})(?!\s*樓)", r"之\1號", unicodedata.normalize("NFKC", address or "")))  # 「12號之1」就是「12之1號」
+    return match and _key(match) + (f"-{_number(match['sub'])}" if match["sub"] else "")
+
+
 def street_key(address):
     """由店家地址取門牌 key（OSM 地址常省略市區），抽不到回 None。"""
+    match = _street(address)
+    return _key(match) if match else None
+
+
+def _street(address):
     text = unicodedata.normalize("NFKC", address or "").replace("臺", "台")
     text = re.sub(r"^\d{3,6}\s*", "", text)
     text = re.sub(rf"^(?:台灣(?!大道))?(?:{AREA_ALT})?\s*(?:{RAW_ALT})?\s*(?:[一-鿿]{{1,3}}[里村](?!路|街|大道))?(?:\d{{1,3}}鄰)?", "", text)
-    match = _STREET_RE.search(text)
-    return _key(match) if match else None
+    return _STREET_RE.search(text)
 
 
 def _clean(text):

@@ -3,6 +3,7 @@ import http.client
 import json
 import tempfile
 import unittest
+import unittest.mock
 import urllib.error
 import zlib
 from datetime import date
@@ -279,6 +280,21 @@ class TestTidyAndOutput(unittest.TestCase):
         self.assertEqual(len(data["latest_posts"]), 2)
         self.assertNotIn("restaurant_id", data["latest_posts"][0])
         self.assertEqual(data["latest_posts"][1]["restaurant_id"], "node-7")
+
+
+    def test_recommended_shop_missing_from_osm_is_added(self):
+        listed = {"districts": {"大安區": [{"name": "甲家小館", "kind": "麵食"}]}}
+        item = dict(post(1, "2026-12-01", "[食記] 台北大安 甲家小館"), address="台北市大安區甲路8號", phone="27001234", district="大安區")
+        with tempfile.TemporaryDirectory() as tmp, unittest.mock.patch.object(build_module.recommend, "load", return_value=listed), \
+                unittest.mock.patch.object(build_module.doors, "load", return_value={"points": {"大安區": {"甲路||||8": [25.03, 121.54]}}}):
+            out = Path(tmp) / "restaurants.json"
+            build_module.build(ROOT / "data" / "curated.json", {"blog_articles": [], "ptt_posts": [item]}, out, Path(tmp) / "queue.json",
+                               today=TODAY, osm_pois=[place("測試小店", 7)], live_meta={"osm_updated_at": "2026-12-15"})
+            data = json.loads(out.read_text(encoding="utf-8"))
+        shop = data["restaurants"][-1]
+        self.assertEqual((shop["name"], shop["at"], shop["phone"], data["meta"]["count"]), ("甲家小館", "door", "02 2700 1234", len(data["restaurants"])))
+        self.assertIn(shop["id"], [x.get("id") for x in data["recommendations"]["台北市"]["大安區"]])
+        self.assertEqual(data["latest_posts"][0]["restaurant_id"], shop["id"])
 
 
 class TestLocalBlogs(unittest.TestCase):

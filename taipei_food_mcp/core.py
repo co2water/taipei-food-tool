@@ -25,7 +25,7 @@ DATA_URL = SITE + "data/restaurants.json"
 USER_AGENT = f"taipei-food-mcp/{__version__} (+https://github.com/co2water/taipei-food-tool)"
 CACHE_SECONDS = 6 * 3600
 MAX_LIMIT = 50
-ATTRIBUTION = "店家資料 © OpenStreetMap contributors (ODbL)；食記著作權屬原作者，引用時請附原文連結。"
+ATTRIBUTION = "店家資料 © OpenStreetMap contributors (ODbL)，部分座標取自縣市政府門牌資料與交通部觀光署的開放資料；食記著作權屬原作者，引用時請附原文連結。"
 
 
 PRICE_TIERS = {"low": "500 元以下", "mid": "501–3000 元", "high": "超過 3000 元"}
@@ -262,6 +262,8 @@ def _shop(r, distance=None, index=None):
         out["address"] = _clean(r["address"], 120)
     if distance is not None:
         out["distance_m"] = round(distance)
+    if r.get("at") == "near":
+        out["location_estimated"] = True
     out["price_per_person"] = _price(r.get("price"))
     if r.get("michelin"):
         guide = r["michelin"]
@@ -360,6 +362,9 @@ def get_restaurant(store, restaurant_id):
     place = index.official.get(r.get("district"), r.get("district", ""))
     where = " ".join(filter(None, (r["name"], r.get("branch"), r.get("address") or place)))
     out["google_maps"] = "https://www.google.com/maps/search/?api=1&query=" + urllib.parse.quote(where)
+    if r.get("at"):
+        out["source_note"] = ("OpenStreetMap 還沒收錄這家店，店名與地址依食記整理，座標由"
+                              + ("附近的門牌推估，可能差上百公尺。" if r["at"] == "near" else "門牌資料查得。"))
     if r.get("cuisine_guessed"):
         out["cuisine_note"] = "菜系由店名推定"
     out["reviews"] = [_post(p, index) for p in _posts_of(r)]

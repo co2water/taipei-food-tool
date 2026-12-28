@@ -155,6 +155,8 @@ dd .award { font-size: 17px; }
 #picks > h2 { font-size: 34px; line-height: 1.2; }
 #picks-none { max-width: 46em; margin-top: 8px; font-size: 15px; }
 #picks > .note { max-width: 46em; margin-top: 8px; }
+#picks-map .map-wrap { position: static; margin-bottom: 24px; }
+#picks-map #map { height: 420px; }
 .places { display: flex; flex-wrap: wrap; gap: 8px; margin: 20px 0; }
 #picks-places { margin-top: -8px; }
 .places button { min-height: 44px; padding: 8px 16px; border: 1px solid var(--control-line); background: var(--chip); color: var(--ink); font-size: 15px; }
@@ -234,6 +236,7 @@ footer { display: grid; gap: 8px; padding: 28px var(--gutter) 56px; border-top: 
 }
 .pin.bib, .pin.selected { border-color: #b3261e; background: #fff; color: #b3261e; }
 .pin.selected { border-width: 1px; font-weight: 400; }
+.pin.rank { background: #0066cc; }
 .here { border: 3px solid #fff; border-radius: 50%; background: #0071e3; box-shadow: 0 0 0 7px rgb(0 113 227 / .28); }
 .leaflet-container { font: inherit; font-size: 14px; }
 .leaflet-container a { color: #0066cc; }
@@ -254,6 +257,7 @@ footer { display: grid; gap: 8px; padding: 28px var(--gutter) 56px; border-top: 
   .layout[data-view="both"] .map-wrap { order: -1; }
   .map-wrap { position: static; }
   #map { height: 62vh; }
+  #picks-map #map { height: 320px; min-height: 0; }
   .layout[data-view="both"] #map { height: 42vh; min-height: 260px; }
   .shops { gap: 12px; }
   .shop { min-height: 0; padding: 16px 18px; }

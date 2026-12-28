@@ -25,6 +25,7 @@ INSTRUCTIONS = (
     "query with Traditional Chinese words. Typical flow: search_restaurants, then get_restaurant for phone, hours "
     "and review links. For open questions like where to eat in a district of any of these seventeen areas, start with recommend_restaurants (many rural districts have few or no picks); it ranks by MICHELIN award and number of reviewers, so present it as that, not as a rating. "
     "Many shops are missing from OpenStreetMap, so when a shop is not found try search_food_posts. "
+    "When location_estimated is true the position comes from a neighbouring house number, so say the distance is approximate. "
     "Only post titles and facts are available, never the review text: do not describe what a review says beyond its "
     "title; give the user the link instead of fetching it yourself (robots.txt on PTT and on some blogs asks AI agents not to). review_authors counts people who wrote about a shop, it is not a quality rating. "
     "price_per_person is null for most shops: that means unknown, never cheap or expensive. When estimated is true it "

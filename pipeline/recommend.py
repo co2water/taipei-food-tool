@@ -50,7 +50,7 @@ def _plain(text):
     return unicodedata.normalize("NFKC", text or "").lower().replace("臺", "台")
 
 
-def _author(post):
+def author(post):
     return post.get("author") or post.get("source")
 
 
@@ -87,14 +87,14 @@ def common_name(posts):
     """不同作者的標題都寫到的店名；找不到回 None。"""
     best = ""
     for post in posts:
-        others = [_plain(p.get("title")) for p in posts if _author(p) != _author(post)]
+        others = [_plain(p.get("title")) for p in posts if author(p) != author(post)]
         for text in _starts(post.get("title")):
             words = [m.span() for m in _NOT_NAME_RE.finditer(text.replace("臺", "台"))]
             for end in range(min(len(text), 16), 2, -1):
                 if any(a < end < b for a, b in words):  # 不切在字眼中間，否則「春水堂台中店」會剩下「春水堂台」
                     continue
                 name = text[:end].strip()
-                if len(name) <= max(2, len(best)):
+                if len(name) <= max(2, len(best)) or name.isdigit():  # 「2026 年最…」
                     break
                 if not any(_plain(name) in other for other in others):
                     continue
@@ -182,39 +182,48 @@ def _candidates(district, shops, posts, listed):
 
 
 def _rank(entry):
-    authors = len({_author(p) for p in entry["posts"]})
+    authors = len({author(p) for p in entry["posts"]})
     award = _award(entry)
     shop = entry["shop"] or {}
     latest = max((p.get("date") or "" for p in entry["posts"]), default="")
     return (AWARD_SCORE.get(award, 0) + AUTHOR_SCORE[min(authors, 3)],
             not (award or "").startswith("star"),  # 同分時平價的先
             latest,
-            sum(bool(shop.get(k)) for k in ("price", "opening_hours", "phone", "address")), entry["name"])
+            0 if shop.get("at") else sum(bool(shop.get(k)) for k in ("price", "opening_hours", "phone", "address")), entry["name"])
+
+
+def address_of(entry):
+    """最近一篇寫了地址的食記寫的地址。"""
+    posts = sorted(entry["posts"], key=lambda p: p.get("date") or "", reverse=True)
+    return next((p["address"] for p in posts if p.get("address")), None)
 
 
 def _output(entry):
     shop, listed = entry["shop"] or {}, entry["listed"]
     first = {}
     for post in sorted(entry["posts"], key=lambda p: p.get("date") or "", reverse=True):
-        first.setdefault(_author(post), post)
+        first.setdefault(author(post), post)
     posts = list(first.values())
     # 地圖有菜系就由網站顯示，沒有才由店名推定
     kind = listed.get("kind") or ("" if shop.get("cuisine") else "、".join(tidy.guess_cuisine(entry["name"], None)[0]))
     out = {"name": entry["name"], "id": shop.get("id"), "kind": kind, "authors": len(first),
            "posts": [p["url"] for p in posts[:MAX_POSTS]], "note": listed.get("note")}
     if listed.get("address") or not addresses.street_key(shop.get("address")):  # 有的地圖資料只寫「161號」
-        out["address"] = listed.get("address") or next((p["address"] for p in posts if p.get("address")), None)
+        out["address"] = listed.get("address") or address_of(entry)
     if not shop.get("price"):
         out["price"] = next((p["price"] for p in posts if p.get("price")), None)
     return {k: v for k, v in out.items() if v not in (None, "", [])}
 
 
+def _usable(district, shops, posts, listed):
+    return [e for e in _candidates(district, shops, posts, listed)
+            if not (e["shop"] or {}).get("chain") and not e["listed"].get("chain") and not ((e["shop"] or {}).get("info") or {}).get("status")
+            and (e["posts"] or _award(e)) and _meal(e)]
+
+
 def pick(district, shops, posts, listed=(), limit=PER_DISTRICT):
     """一個行政區的推薦，依序排好。shops、posts 是網站資料檔的格式。"""
-    usable = [e for e in _candidates(district, shops, posts, listed)
-              if not (e["shop"] or {}).get("chain") and not e["listed"].get("chain") and not ((e["shop"] or {}).get("info") or {}).get("status")
-              and (e["posts"] or _award(e)) and _meal(e)]
-    ranked = sorted(usable, key=_rank, reverse=True)
+    ranked = sorted(_usable(district, shops, posts, listed), key=_rank, reverse=True)
     later = [e for e in ranked if not e["posts"]][UNWRITTEN_FIRST:]
     well_known = [e for e in ranked if _rank(e)[0] >= AUTHOR_SCORE[2] and e not in later]
     chosen, starred, unwritten, brands = [], 0, 0, set()
@@ -231,26 +240,39 @@ def pick(district, shops, posts, listed=(), limit=PER_DISTRICT):
     return chosen
 
 
-def build(payload, listed=None, cities=CITIES):
-    """回傳 {市: {行政區: [推薦]}}；payload 是要寫給網站的整份資料。"""
-    listed = load()["districts"] if listed is None else listed
+def _areas(payload, cities):
+    """逐區給 (市, 行政區, 這一區的店, 這一區的食記)。"""
     areas = {city: payload["meta"]["cities"][city] for city in cities if city in payload["meta"]["cities"]}
     shops = {d: [] for districts in areas.values() for d in districts}
-    same_name = Counter(shop["name"] for shop in payload["restaurants"])
+    same_name = Counter(shop["name"] for shop in payload["restaurants"] if not shop.get("at"))  # 由食記補上的店不影響連鎖的判斷
     tagged = Counter(shop["name"] for shop in payload["restaurants"] if shop.get("chain"))
     for shop in payload["restaurants"]:
         if shop.get("district") in shops:
-            if shop.get("chain") and shop.get("michelin") and same_name[shop["name"]] == 1:
+            if shop.get("at"):
+                pass
+            elif shop.get("chain") and shop.get("michelin") and same_name[shop["name"]] == 1:
                 shop = {**shop, "chain": False}  # 地圖有品牌標籤、但全台只有這一家（甲仙的仙香飲食店）
             elif tagged[shop["name"]] >= 3 and tagged[shop["name"]] * 2 > same_name[shop["name"]]:
                 shop = {**shop, "chain": True}  # 同名的店多半有品牌標籤，只有這一家漏標（頭份的 NU PASTA）
             shops[shop["district"]].append(shop)
-    result = {}
     for city, districts in areas.items():
-        result[city] = {}
         for district in districts:
             # 標題沒寫區的（「台北煲仔飯 賀加小吃店」）也給人工核對過的店名比對
             posts = [p for p in payload["latest_posts"] if p.get("district") == district
                      or not p.get("district") and p.get("city") == city]
-            result[city][district] = pick(district, shops[district], posts, listed.get(district, ()))
+            yield city, district, shops[district], posts
+
+
+def candidates(payload, listed, cities=CITIES):
+    """逐區給 (行政區, 可以推薦的店)，包含還沒排進前幾名的。"""
+    for _city, district, shops, posts in _areas(payload, cities):
+        yield district, _usable(district, shops, posts, listed.get(district, ()))
+
+
+def build(payload, listed=None, cities=CITIES):
+    """回傳 {市: {行政區: [推薦]}}；payload 是要寫給網站的整份資料。"""
+    listed = load()["districts"] if listed is None else listed
+    result = {}
+    for city, district, shops, posts in _areas(payload, cities):
+        result.setdefault(city, {})[district] = pick(district, shops, posts, listed.get(district, ()))
     return result

@@ -68,6 +68,16 @@ class TestSearch(unittest.TestCase):
         with self.assertRaises(core.FoodError):
             self.ids(michelin="plate")
 
+    def test_position_estimated_from_a_neighbour(self):
+        with unittest.mock.patch.dict(PAYLOAD["restaurants"][0], {"at": "near"}), unittest.mock.patch.dict(PAYLOAD["restaurants"][1], {"at": "door"}):
+            s = store()
+        near, door = (core.get_restaurant(s, i)["restaurant"] for i in ("node-1", "node-2"))
+        self.assertTrue(core.search_restaurants(s, query="永康街")["restaurants"][0]["location_estimated"])
+        self.assertIn("推估", near["source_note"])
+        self.assertIn("門牌資料", door["source_note"])
+        self.assertNotIn("location_estimated", door)
+        self.assertNotIn("source_note", core.get_restaurant(s, "node-3")["restaurant"])
+
     def test_nearby(self):
         result = core.search_restaurants(self.store, latitude=25.031, longitude=121.54)
         self.assertEqual([r["id"] for r in result["restaurants"]], ["node-1"])

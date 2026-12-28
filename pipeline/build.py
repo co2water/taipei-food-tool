@@ -19,10 +19,10 @@ from pathlib import Path
 
 if __package__ in (None, ""):  # 允許 python3 pipeline/build.py 直接執行
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-    from pipeline import (cities, extract, geo, locate, matching, merge, michelin, placeid, prices,
+    from pipeline import (cities, doors, extract, geo, locate, matching, merge, michelin, placeid, places, prices,
                           recommend, scoring, summarize, tidy)
 else:
-    from . import (cities, extract, geo, locate, matching, merge, michelin, placeid, prices, recommend,
+    from . import (cities, doors, extract, geo, locate, matching, merge, michelin, placeid, places, prices, recommend,
                    scoring, summarize, tidy)
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -227,7 +227,9 @@ def build(seed_path, feed, out_path, queue_path, today=None, osm_pois=None,
                                         if i["url"] in linked else {})}
             for i in sorted(ptt_items + blog_items, key=lambda i: i.get("date") or "", reverse=True)]
         output["restaurants"] = [tidy.compact(r) for r in restaurants]
-        output["recommendations"] = recommend.build(output)
+        phones = {i["url"]: i["phone"] for i in ptt_items + blog_items if i.get("phone")}
+        listed = places.add(output, recommend.load()["districts"], doors.load()["points"], phones)
+        output["recommendations"] = recommend.build(output, listed)
         for city, areas in output["recommendations"].items():
             short = [f"{d} {len(picks)}" for d, picks in areas.items() if len(picks) < recommend.PER_DISTRICT]
             if short:

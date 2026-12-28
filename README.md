@@ -11,7 +11,8 @@
 每天由 GitHub Actions 更新並部署到 GitHub Pages，沒有伺服器、沒有會員系統，月成本 US$0。
 程式碼開源，任何人都可以 fork 一份自己的。
 
-> repo 只放程式碼、行政區界線（OSM，ODbL）與虛構範例，不放抓取結果、Google 資料或文章全文。
+> repo 只放程式碼、行政區界線（OSM，ODbL）、人工整理的名單（米其林、推薦的店名對照）、食記寫到的門牌座標與虛構範例，
+> 不放文章標題與內文、Google 資料。
 > 資料政策見 [docs/DATA_POLICY.md](docs/DATA_POLICY.md)。
 
 ## 快速開始
@@ -90,6 +91,8 @@ pipeline/            Python 資料管線（標準函式庫，零依賴）
   cities.py          涵蓋的城市與行政區；要加城市從這裡開始
   recommend.py       17 個地區的各區推薦（每區最多 10 家）
   michelin.py        把米其林名單標到店家上，補上 OSM 沒收錄的店
+  places.py          把 OSM 沒收錄、但會推薦的店補上地圖
+  doors.py           門牌座標的查詢與整理
   locate.py          用現有店名比對標題，以電話、門牌、行政區佐證
   tidy.py            菜系整理、穩定 id、輸出精簡檔
   extract.py         店名抽取（PTT/RSS 標題與內文規則、停用詞防護、信心分數）
@@ -101,7 +104,7 @@ pipeline/            Python 資料管線（標準函式庫，零依賴）
   build.py           CLI：seed + 收集結果 -> site/data/restaurants.json
 taipei_food_mcp/     MCP 伺服器（獨立套件，唯一需要安裝依賴的部分）
 site/                靜態前端（vanilla HTML/CSS/JS，無建置步驟）
-data/                curated.json 為自己策展的店；michelin.json 為米其林名單；recommend.json 為各區推薦的店名對照；seed.json 與 sample-* 為虛構範例；
+data/                curated.json 為自己策展的店；michelin.json 為米其林名單；recommend.json 為各區推薦的店名對照；doors.json 為食記地址的門牌座標；seed.json 與 sample-* 為虛構範例；
                      *-districts.json 為各城市行政區界線；review-queue.json（不進 repo）為人工審核佇列
 tests/               unittest（fixture 離線測試）
 .github/workflows/   CI 測試 + 每日建置並部署 GitHub Pages
@@ -111,7 +114,9 @@ tests/               unittest（fixture 離線測試）
 
 | 來源 | 方式 | 保存內容 |
 |---|---|---|
-| OpenStreetMap | Overpass API | POI 基本資料（ODbL，標註來源） |
+| OpenStreetMap | Overpass API | POI 基本資料與門牌點（ODbL，標註來源） |
+| 縣市政府門牌座標資料 | 政府資料開放平臺：[臺北市](https://data.gov.tw/dataset/155472)、[新北市](https://data.gov.tw/dataset/168887)、[桃園市](https://data.gov.tw/dataset/157689)、[臺南市](https://data.gov.tw/dataset/120044)、[彰化縣](https://data.gov.tw/dataset/170727)、[花蓮縣](https://data.gov.tw/dataset/175221) | 門牌座標（政府資料開放授權條款第 1 版） |
+| 交通部觀光署旅館民宿資料 | [政府資料開放平臺](https://data.gov.tw/dataset/7780) | 宜蘭縣門牌位置的推估（政府資料開放授權條款第 1 版） |
 | PTT 美食版 | 禮貌抓取（限速、UA、每日增量） | 標題/日期/作者 ID/推噓數/連結 + 自寫摘要，不轉載全文 |
 | 美食部落格 | 公開 REST API 或 RSS（先查 robots.txt） | 標題/日期/來源/連結/店址/是否疑似業配，不存內文 |
 | 米其林指南 | **不抓官網**（官網禁止自動抓取）；依公開報導人工整理 | 店名/獎項/地址，不含評語、照片與標誌 |
@@ -223,6 +228,14 @@ python3 -m pipeline.build --fetch-osm --fetch-ptt --rss-url <RSS> --summarize ol
 
 ## 各區推薦
 
+推薦頁有地圖，選了行政區時標出推薦的順序。OSM 沒收錄的店用食記寫的地址查門牌座標，補成地圖上的店（`pipeline/places.py`，id 是 `place-` 開頭）；查不到地址或門牌的只列在清單。2026-12-28 時 1,412 家裡有 1,193 家在地圖上，宜蘭縣最少（81 家中 26 家），因為沒有公開的門牌座標。
+
+- 門牌座標在 `data/doors.json`，只存食記與店名對照寫到的地址。每天的建置只讀這個檔，不連外查詢；新食記的地址要等重新整理才會有座標：把門牌資料放進一個資料夾，執行 `python -m pipeline.doors 資料夾`（檔名規則見該檔開頭）。
+- 「18 之 1 號」和「18 號」分開查，鄉下可能差好幾百公尺。查不到時，用同號的其他「之幾」，或同一側相差 10 號以內最近的門牌推估，而且同一側相差 20 號以內的其他門牌都要在 150 公尺內。拿五個縣市的真實門牌檢驗，誤差中位數約 5 公尺，超過 150 公尺的不到 2%；頁面與 MCP 都會註明是推估。
+- 食記裡的電話只在區碼相符、別處的店沒在用時才採用。
+- 50 公尺內店名幾乎一樣、電話與門牌也不衝突的，視為地圖上原有的那家，不重複新增。
+- 食記滿一年退出資料後，補上的店也會跟著退出地圖。
+
 目前有台北市 12 區、新北市 29 區、桃園市 13 區、新竹縣市 16 個鄉鎮市區、台中市 29 區、台南市 37 區、高雄市 38 區、宜蘭縣 12 個鄉鎮市、花蓮縣 13 個、屏東縣 33 個、基隆市 7 區、苗栗縣 18 個鄉鎮市、彰化縣 26 個、南投縣 13 個、雲林縣 20 個、嘉義縣市 20 個與台東縣 16 個，每區最多 10 家，每次建置由 `pipeline/recommend.py` 重新計算：
 
 - 依據只有兩項：米其林獎項，以及近一年有幾位不同作者寫過（部落格與 PTT）。這不是評分，本站也沒有試吃。
@@ -304,7 +317,7 @@ python3 -m pipeline.build --fetch-osm --fetch-ptt --rss-url <RSS> --summarize ol
 
 ## 已知限制
 
-- 食記約兩成能自動對到地圖上的店：多數是 OSM 還沒收錄那家店，其餘是標題沒寫店名。
+- 食記約三成五能對到地圖上的店：多數是 OSM 還沒收錄那家店，其餘是標題沒寫店名。
   對不到的仍可在網站搜尋，或用 MCP 的 `search_food_posts` 找到。
 - 約四分之一的店有每人費用，其中九成以上是由店型推估的 500 元以下；超過 500 元的多半只在食記裡找得到。
 - 業配判斷靠關鍵字與部落格自己的分類，會有漏判。
@@ -324,5 +337,5 @@ python3 -m pipeline.build --fetch-osm --fetch-ptt --rss-url <RSS> --summarize ol
 ## 貢獻
 
 餐廳校正、食記投稿、程式改進都歡迎，見 [CONTRIBUTING.md](CONTRIBUTING.md)。
-授權：MIT（見 [LICENSE](LICENSE)）。
+授權：程式碼為 MIT（見 [LICENSE](LICENSE)）；`data/doors.json` 與行政區界線含 OpenStreetMap 衍生資料，依 ODbL 1.0。
 版本紀錄見 [CHANGELOG.md](CHANGELOG.md)。

@@ -131,7 +131,8 @@ class TestPostsWithoutShop(unittest.TestCase):
 
     def test_malls_and_temples_are_not_names(self):
         for a, b in (("LaLaport台中店美食，天堂自助", "台中LaLaport 高木食堂"), ("新竹城隍廟阿水鴨肉", "新竹城隍廟小吃攻略"),
-                     ("春香飯店 漢神洲際店", "金磚館 漢神洲際店")):
+                     ("春香飯店 漢神洲際店", "金磚館 漢神洲際店"),
+                     ("2026 年最具話題的年輕人一條街", "檀島香港餐廳大江店 2026 菜單")):
             group = [post(1, a), post(2, b)]
             self.assertIsNone(recommend.common_name(group), (a, recommend.common_name(group)))
 
@@ -290,7 +291,7 @@ class TestListedFile(unittest.TestCase):
         for district, items in listed.items():
             self.assertEqual(len({i["name"] for i in items}), len(items), district)
             for item in items:
-                self.assertLessEqual(set(item), {"name", "id", "match", "kind", "address", "note", "closed", "chain"}, item)
+                self.assertLessEqual(set(item), {"name", "id", "match", "kind", "address", "note", "closed", "chain", "phone"}, item)
                 self.assertTrue(all(len(w) >= 2 for w in item.get("match", [item["name"]])), item)
 
 

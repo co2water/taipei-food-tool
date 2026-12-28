@@ -29,7 +29,7 @@ function readFavorites() {
 
 const state = {
   meta: {}, shops: [], byId: new Map(), latest: [], posts: [], unpriced: 0, favorites: readFavorites(),
-  view: "list", list: [], shown: PAGE, latestShown: LATEST_PAGE, map: null, layer: null, mapped: null,
+  view: "list", list: [], shown: PAGE, latestShown: LATEST_PAGE, map: null, layer: null, mapped: [], picked: [], pickedFor: "",
   here: null, hereMark: null,  // 使用者位置只留在記憶體，不儲存
   locating: false, sort: "score", sortBefore: "score",  // sort 是目前套用的排序；sortBefore 是開啟「附近」前的
   cityOf: new Map(),  // 行政區 -> 市名，來自 meta.cities
@@ -289,6 +289,14 @@ function renderPicks() {
   press("picks-cities", city);
   press("picks-places", place || city);
   $("picks-list").innerHTML = items.length && `<ol class="picks">${items.map(place ? pickCard : pickGroup).join("")}</ol>` || "";
+  // 地圖要用的店；沒有座標或還沒收錄的也算在內，才知道少了幾家
+  if (state.pickedFor !== `${city}|${place}`) {  // 同一區重畫（例如按收藏）時沿用，地圖才不會跳回原來的範圍
+    state.pickedFor = `${city}|${place}`;
+    state.picked = (place ? items : items.flatMap(([, list]) => list)).map((item, i) => (
+      { ...(state.byId.get(item.id) || {}), name: item.name, _rank: i + 1 }));
+  }
+  $("map-wrap").hidden = !state.picked.some(isPlaced);
+  if (!$("map-wrap").hidden) renderMap();
   $("status").textContent = "";
   $("picks-back").textContent = `看${place || city}全部店家`;
   $("to-map").hidden = $("reset").hidden = true;
@@ -365,6 +373,7 @@ function renderList() {
 }
 
 /* ---------- 地圖 ---------- */
+const isPlaced = (r) => typeof r.lat === "number" && typeof r.lng === "number";
 function ensureMap() {
   if (state.map) return true;
   if (typeof L === "undefined" || !L.markerClusterGroup) {
@@ -379,9 +388,14 @@ function ensureMap() {
   state.layer = L.markerClusterGroup({
     chunkedLoading: true, showCoverageOnHover: false,
     // 店少時少聚合一點；放到最大仍疊在一起的（同一棟樓），點一下會散開
-    maxClusterRadius: (zoom) => (zoom >= 18 ? 18 : state.list.length <= 200 ? 34 : 60),
+    maxClusterRadius: (zoom) => (state.view === "picks" && state.mapped.length <= 10 ? 14 : zoom >= 18 ? 18 : state.mapped.length <= 200 ? 34 : 60),
     iconCreateFunction(cluster) {
       const count = cluster.getChildCount();
+      const ranks = cluster.getAllChildMarkers().map((m) => m.options.rank).filter(Boolean).sort((a, b) => a - b);
+      if (ranks.length) {  // 合在一起的推薦直接列名次，寫合計會被當成第幾名
+        const width = 18 + 15 * ranks.length;
+        return L.divIcon({ html: ranks.join("、"), className: "pin rank", iconSize: [width, 30] });
+      }
       const size = count < 10 ? 32 : count < 100 ? 38 : count < 1000 ? 46 : 54;
       return L.divIcon({ html: String(count), className: "cluster", iconSize: [size, size] });
     },
@@ -389,9 +403,15 @@ function ensureMap() {
   return true;
 }
 
-function marker(r) {
+/* rank 是各區推薦的名次；總覽一次列好幾區，不標名次 */
+function marker(r, rank) {
   const award = awardOf(r);
   const at = [r.lat, r.lng];
+  if (rank) {
+    return L.marker(at, {
+      icon: L.divIcon({ html: String(rank), className: "pin rank", iconSize: [30, 30] }), rank, alt: `第 ${rank} 家，${title(r)}`, riseOnHover: true,
+    });
+  }
   if (!award) {
     return L.circleMarker(at, {
       radius: r._posts ? 10 : 7, weight: 2, color: "#fff", fillOpacity: 1, fillColor: r._posts ? "#0066cc" : "#6e6e73",
@@ -407,9 +427,14 @@ function marker(r) {
 function renderMap() {
   if (!ensureMap()) return;
   state.map.invalidateSize();
-  if (state.mapped === state.list) return;
-  state.mapped = state.list;
-  const placed = state.list.filter((r) => typeof r.lat === "number" && typeof r.lng === "number");
+  const picks = state.view === "picks";
+  const list = picks ? state.picked : state.list;
+  // 推薦頁很長，滾輪留給捲動頁面
+  if (picks) state.map.scrollWheelZoom.disable(); else state.map.scrollWheelZoom.enable();
+  if (state.mapped === list) return;
+  state.mapped = list;
+  const ranked = picks && $("district").value !== picksCity();
+  const placed = list.filter(isPlaced);
   state.layer.clearLayers();
   if (state.hereMark) { state.hereMark.remove(); state.hereMark = null; }
   if (state.here) {
@@ -418,19 +443,24 @@ function renderMap() {
     }).addTo(state.map);
   }
   // 依距離排序時只框住自己和最近的幾家
-  const near = state.here && $("sort").value === "near";
+  const near = !picks && state.here && $("sort").value === "near";
   const framed = (near ? [...placed.slice(0, 12), state.here] : placed).map((r) => [r.lat, r.lng]);
   // 先定位再放標記，避免先在舊範圍計算一次
   if (framed.length) {
     state.map.fitBounds(L.latLngBounds(framed), { padding: [24, 24], maxZoom: near ? 18 : 16, animate: false });
   } else state.map.setView(CENTER, 9);
-  state.layer.addLayers(placed.map((r) => marker(r)
+  state.layer.addLayers(placed.map((r) => marker(r, ranked && r._rank)
     .bindTooltip(esc([title(r), awardOf(r) && awardOf(r).label].filter(Boolean).join(" · ")))
-    .on("click", () => openDetail(r.id))));
-  const missing = state.list.length - placed.length;
-  const legend = $("michelin").value ? "紅色標籤是米其林獎項，黑色圓圈是附近幾家的合計，點一下會展開。"
+    .on("click", () => openDetail(r.id))
+    .on("keypress", (e) => { if (e.originalEvent.key === "Enter") openDetail(r.id); })
+    .on("add", (e) => {  // divIcon 不吃 alt，螢幕閱讀器要靠 aria-label
+      const pin = e.target.options.icon && e.target.getElement();
+      if (pin) pin.setAttribute("aria-label", e.target.options.alt);
+    })));
+  const missing = list.length - placed.length;
+  const legend = ranked ? "數字是推薦的順序，靠得很近的店合在一起，點一下會展開。" : $("michelin").value ? "紅色標籤是米其林獎項，黑色圓圈是附近幾家的合計，點一下會展開。"
     : "藍點有食記，灰點還沒有，紅色標籤是米其林餐廳。";
-  $("map-note").textContent = `${legend}${state.here ? "外圈有光暈的藍點是你的位置。" : ""}${missing ? `另有 ${num(missing)} 家沒有座標，只在列表中。` : ""}`;
+  $("map-note").textContent = `${legend}${state.here ? "外圈有光暈的藍點是你的位置。" : ""}${missing ? `另有 ${num(missing)} 家${picks ? `還查不到位置，${ranked ? "只列在下面" : "點進各區可以看到"}` : "沒有座標，只在列表中"}。` : ""}`;
 }
 
 function setView(view) {
@@ -443,7 +473,9 @@ function setView(view) {
   $("to-picks").setAttribute("aria-pressed", String(picks));
   $("picks").hidden = $("picks-back").hidden = !picks;
   if (leaving) renderList();
-  $("map-wrap").hidden = view === "list" || picks;
+  $("map-wrap").hidden = view === "list";
+  if (picks) $("picks-map").append($("map-wrap"));  // 同一張地圖，看推薦時搬到店家清單上面
+  else if (leaving) document.querySelector(".layout > aside").before($("map-wrap"));
   $("to-map").hidden = !(state.list.length && $("michelin").value && view === "list");
   if (view !== "list" && !picks) renderMap();
   writeUrl();
@@ -549,7 +581,8 @@ function detailHtml(r) {
   const facts = [
     info.status && ["目前狀況", `<b>${esc(info.status)}</b>${checkedNote(r, "status")}`],
     ["地址", esc(r.address || (r.district ? `${officialName(r.district)}（詳細地址未登錄）` : "未登錄"))
-      + (typeof r.lat === "number" ? "" : '<br><span class="note">還沒有可靠的座標，所以不在地圖上。</span>')],
+      + (!isPlaced(r) ? '<br><span class="note">還沒有可靠的座標，所以不在地圖上。</span>'
+        : r.at === "near" ? '<br><span class="note">地圖位置由附近的門牌推估，可能差上百公尺。</span>' : "")],
     ["每人費用", r.price ? `${esc(priceText(r.price).replace(/^每人 ?/, ""))}<br><span class="note">${r.price.note
       ? `${esc(r.price.note)}${r.price.amount >= 500 ? "，未含服務費" : ""}` : PRICE_BASIS[r.price.basis]}</span>${r.price.note ? checkedNote(r, "price") : ""}` : "價位未取得"],
     awardOf(r) && ["米其林", `${awardBadge(r)}<br><span class="note">依《臺灣米其林指南 ${esc(r.michelin.year)}》名單${
@@ -589,7 +622,8 @@ function detailHtml(r) {
     <div id="google-box"></div>
     <h3>資料有誤？</h3>
     <p class="note">${r.osm_ref ? `店家資料來自 <a href="https://www.openstreetmap.org/${esc(r.osm_ref)}" target="_blank" rel="noopener">OpenStreetMap</a>，可直接到那裡修正，本站約一週內同步。`
-      : r.michelin ? "OpenStreetMap 還沒收錄這家店，店名與地址由站長依公開報導整理。" : ""}食記掛錯店請<a href="${esc(issue)}" target="_blank" rel="noopener">回報</a>。</p>`;
+      : r.michelin ? "OpenStreetMap 還沒收錄這家店，店名與地址由站長依公開報導整理。"
+      : r.at ? `OpenStreetMap 還沒收錄這家店，店名與地址依食記整理，位置${r.at === "near" ? "由附近的門牌推估" : "由門牌資料查得"}。` : ""}食記掛錯店請<a href="${esc(issue)}" target="_blank" rel="noopener">回報</a>。</p>`;
 }
 
 function openDetail(id) {
