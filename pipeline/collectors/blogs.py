@@ -16,7 +16,8 @@ import urllib.parse
 import urllib.request
 import urllib.robotparser
 import xml.etree.ElementTree as ET
-from datetime import datetime, timedelta, timezone
+from collections import Counter
+from datetime import date, datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
 from html import unescape
 
@@ -29,8 +30,9 @@ USER_AGENT = "taipei-food-tool/0.1 (+https://github.com/co2water/taipei-food-too
 DELAY_SECONDS = 2.0
 MAX_DELAY_SECONDS = 60
 PAGE_SIZE = 100
-MAX_PAGES = 15
-FACTS_VERSION = 12  # derive() 抽取的欄位有增減時加一，快取會重新回溯一年
+MAX_PAGES = 30
+OLD_POST_DAYS = 425  # 一年再加兩個月：草稿放一陣子才發布的不算舊文
+FACTS_VERSION = 13  # derive() 抽取的欄位有增減時加一，快取會重新回溯一年
 TAIPEI_TZ = timezone(timedelta(hours=8))
 CONTENT_TAG = "{http://purl.org/rss/1.0/modules/content/}encoded"
 
@@ -143,26 +145,73 @@ def drop_repeated_prices(posts):
     return posts
 
 
-_PHOTO_RE = re.compile(r"/(20\d\d)/(\d\d)/([^\"\s<>]+?)\.(?:jpe?g|png|webp|gif)", re.I)
-_TAKEN_RE = re.compile(r"(?<!\d)(20[012]\d)(0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])(?!\d)")  # 相機取的檔名「PXL_20220710_…」
+_PHOTO_RE = re.compile(r"//[^\"'\s<>]{1,400}?\.(?:jpe?g|png|webp|gif)", re.I)  # 從「//」開始找，長文字不會變慢
+_FOLDER_RE = re.compile(r"/(20\d\d)/(0[1-9]|1[0-2])/")  # WordPress 的上傳年月
+_TAKEN_RE = re.compile(r"(?<!\d)(20[012]\d)(0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])(?:\d{6})?(?!\d)")  # 檔名「PXL_20220710_…」「20260224174156_0_…」
+_UNIX_RE = re.compile(r"(?<!\d)(1[5-9]\d{8})(?:\d{3})?(?!\d)")  # 檔名「1794414465-….jpg」是上傳的時間戳
+_FLICKR_RE = re.compile(r"static\.?flickr\.com/\d+/(\d{10,12})_")
+_SIZE_RE = re.compile(r"-(?:\d+x\d+|scaled)(?=\.\w+$)")
+_REVISIT_RE = re.compile(  # 「2026年5月再訪」「2026再訪」「2026.06.27(六) 再訪更新」；「2026年想再訪」不算
+    r"(?<!\d)(20\d\d)\s?[年./-]?\s?(?:(1[0-2]|0?[1-9])(?!\d)\s?[月./-]?\s?(?:\d{1,2}(?!\d)[日號]?)?)?(?:[（(][一二三四五六日][）)])?"
+    r"\s?[^，。！？\s<>想待會歡\d]{0,5}\s?(?:再|回|重|二|三)訪")
+SHARED_POSTS = 5  # 同一張圖出現在這麼多篇文章，是橫幅或簽名檔，不是這家店的照片
 
 
-def _photo_month(year, month, name):
-    """照片的年月：檔名寫了拍攝日就用拍攝日，舊照片重新上傳不算新的。"""
-    taken = _TAKEN_RE.search(name)
-    return min(f"{year}-{month}", f"{taken[1]}-{taken[2]}") if taken else f"{year}-{month}"
+def _flickr_month(number):
+    """Flickr 的照片編號照上傳順序給：2026 年 2 月初約 550.75 億，每個月約多 5,900 萬（以同一站的新文章校準，誤差一兩個月）。"""
+    months = 2026 * 12 + 1 + (number - 55_075_000_000) // 59_000_000
+    return f"{months // 12}-{months % 12 + 1:02d}"
 
 
-def republished(body, day, categories, blog):
-    """改了發布日期重新上架的舊文：發布日以前最新的照片是一年多以前拍攝或上傳的，或根本看不出照片日期。
+def photo_months(body):
+    """內文每張照片的年月 {網址: "2026-02"}，看不出日期的不列。"""
+    photos = {}
+    for url in _PHOTO_RE.findall(body or ""):
+        name = url.rsplit("/", 1)[-1]
+        folder, taken, unix, flickr = _FOLDER_RE.search(url), _TAKEN_RE.search(name), _UNIX_RE.search(name), _FLICKR_RE.search(url)
+        # 檔名的日期優先：舊照片重新上傳不算新的；新照片補進舊文章時，WordPress 會放在舊文章的年月資料夾
+        if taken or folder and not unix:
+            month = "-".join((taken or folder).groups())
+        elif unix:
+            month = datetime.fromtimestamp(int(unix[1]), TAIPEI_TZ).strftime("%Y-%m")
+        elif flickr:
+            month = _flickr_month(int(flickr[1]))
+        else:
+            continue
+        photos[_SIZE_RE.sub("", url)] = month  # 同一張照片的各種尺寸算一張
+    return photos
 
-    只檢查設定檔標了 republishes 的站（true 是全部文章，或列出要檢查的分類）。"""
-    scope = blog.get("republishes")
-    if not scope or scope is not True and not set(scope) & set(categories):
-        return False
-    months = [_photo_month(*found) for found in _PHOTO_RE.findall(body or "")]
-    newest = max((m for m in months if m <= day[:7]), default="")  # 之後的月份是側欄或推薦文章的縮圖
-    return newest < f"{int(day[:4]) - 1}{day[4:7]}"
+
+def revisited(body):
+    """內文註明的再訪年月 ["2026-05"]，只寫年份的是 ["2026"]。連到別篇文章的文字不看。"""
+    text = unescape(re.sub(r"<a\b.*?</a>|<[^>]+>", "", body or "", flags=re.S | re.I))
+    return [f"{year}-{int(month):02d}" if month else year for year, month in _REVISIT_RE.findall(text)]
+
+
+def has_new_visit(check, since, shared=()):
+    """since（年月）之後有沒有新照片或註明再訪：舊文只換一兩張圖、其他都是舊照片的不算。
+
+    shared：好幾篇文章共用的圖，不看。發布一個月後才有的是側欄或推薦文章的縮圖，也不看。"""
+    year, month = map(int, check["month"].split("-"))
+    late = f"{year + month // 12}-{month % 12 + 1:02d}"
+    dated = [m for url, m in check["photos"].items() if m <= late and url not in shared]
+    recent = sum(m >= since for m in dated)
+    return any(since <= m <= late for m in check["revisited"]) or recent >= 5 or recent * 4 >= len(dated) > 0
+
+
+def shared_photos(checks):
+    count = Counter(url for check in checks for url in check["photos"])
+    return {url for url, n in count.items() if n >= SHARED_POSTS}
+
+
+def old_post_id(blog, since, get):
+    """since 以前建立的文章，編號都比這個數字小；看不出來時回 None。
+
+    WordPress 的編號照建立順序給，改發布日期不會變。取 since 以前最後 20 篇裡第 2 大的
+    （這 20 篇多半也有舊文；最大的可能是後來才補登的）；不足 4 篇的站是新開的，不判斷。"""
+    found = json.loads(get(f"https://{blog['host']}/wp-json/wp/v2/posts?per_page=20&before={since}T00:00:00&_fields=id").strip())
+    ids = sorted((post["id"] for post in found), reverse=True)
+    return ids[1] if len(ids) > 3 else None
 
 
 def parse_wordpress(payload, blog):
@@ -171,10 +220,10 @@ def parse_wordpress(payload, blog):
         raise ValueError("REST API 回應不是文章清單")
     posts = []
     for i in items:
-        body, day, categories = i.get("content", {}).get("rendered", ""), i["date"][:10], i.get("categories", ())
-        post = derive(i["title"]["rendered"], i["link"], day, body, blog, categories)
-        if republished(body, day, categories, blog):
-            post["republished"] = True  # 先留著：fetch_posts 要用篇數判斷還有沒有下一頁
+        body, day = i.get("content", {}).get("rendered", ""), i["date"][:10]
+        post = derive(i["title"]["rendered"], i["link"], day, body, blog, i.get("categories", ()))
+        if i.get("id"):  # fetch_posts 用來判斷是不是改日期重新上架的舊文，用完就拿掉
+            post["check"] = {"id": i["id"], "month": day[:7], "photos": photo_months(body), "revisited": revisited(body)}
         posts.append(post)
     return posts
 
@@ -251,8 +300,10 @@ def _wordpress_page(blog, since, page, get, sleep, size=PAGE_SIZE):
     return posts, total
 
 
-def fetch_posts(blog, since, get=_get, sleep=time.sleep):
-    """抓 since（ISO 日期）之後的文章。robots.txt 不允許時拋 RobotsDisallowed。"""
+def fetch_posts(blog, since, get=_get, sleep=time.sleep, today=None, at_least=0):
+    """抓 since（ISO 日期）之後的文章，改日期重新上架的舊文不收。robots.txt 不允許時拋 RobotsDisallowed。
+
+    網站給的不到 at_least 篇時拋 ValueError：整年重抓會取代快取，不能被一次空白或截斷的回應清掉。"""
     try:
         robots = get(f"https://{blog['host']}/robots.txt")
     except urllib.error.HTTPError as err:
@@ -281,7 +332,19 @@ def fetch_posts(blog, since, get=_get, sleep=time.sleep):
                         break
                     raise
                 full = count >= PAGE_SIZE
-            posts.update((p["url"], p) for p in found if p["date"] >= since and not p.get("republished"))
+            posts.update((p["url"], p) for p in found if p["date"] >= since)
             if not full:
                 break
+    if len(posts) < at_least:
+        raise ValueError(f"只拿到 {len(posts)} 篇，快取有 {at_least} 篇以上")
+    old_day = ((today or date.today()) - timedelta(days=OLD_POST_DAYS)).isoformat()
+    checks = {url: post.pop("check") for url, post in posts.items() if "check" in post}
+    shared = shared_photos(checks.values())
+    unproven = {url: check["id"] for url, check in checks.items() if not has_new_visit(check, old_day[:7], shared)}
+    if unproven:
+        wait(pause)
+        oldest = old_post_id(blog, old_day, get)
+        for url, number in unproven.items():
+            if oldest and number < oldest:
+                del posts[url]
     return list(posts.values())

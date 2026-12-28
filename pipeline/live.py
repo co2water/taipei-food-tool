@@ -176,8 +176,11 @@ def collect_blogs(cache_dir, today=None, config=BLOGS_PATH, fetch=blogs.fetch_po
         posts, fetched_at, facts = {p["url"]: p for p in old["posts"]}, old["fetched_at"], old.get("facts")
         try:
             if local is None:
-                fresh = {p["url"]: p for p in fetch(blog, since)}
-                if blog.get("republishes") and since == oldest:  # 整年重抓：這次沒收的舊文，快取裡的也要拿掉
+                full = blog.get("type") == "wordpress" and since == oldest
+                # 整年重抓拿到的比快取少兩成以上，當作抓取失敗，不要用它取代快取
+                limit = {"at_least": sum(p["date"] >= oldest for p in old["posts"]) * 4 // 5 - 5} if full else {}
+                fresh = {p["url"]: p for p in fetch(blog, since, **limit)}
+                if full:  # 整年重抓：這次沒收的（重新上架的舊文、作者刪掉的），快取裡的也要拿掉
                     posts = {}
                 posts.update(fresh)
                 fetched_at, facts = today.isoformat(), blogs.FACTS_VERSION

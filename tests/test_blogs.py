@@ -3,6 +3,7 @@ import gzip
 import json
 import re
 import tempfile
+import time
 import unittest
 import unittest.mock
 import urllib.error
@@ -82,25 +83,82 @@ class TestGet(unittest.TestCase):
 class TestRepublished(unittest.TestCase):
     """有的站把舊文改成今年的日期重新上架，不能算近一年的食記。"""
 
-    def test_newest_photo_before_the_post(self):
-        photo = '<img src="https://a.example/wp-content/uploads/{}/1.jpg">'.format
-        always, some = {"republishes": True}, {"republishes": [7]}
-        for body, blog, categories, expected in (
-                (photo("2022/05"), always, (), True), (photo("2022/05") + photo("2026/03"), always, (), False),
-                (photo("2025/09"), always, (), False), (photo("2025/08"), always, (), True), (photo("2022/05") + photo("2026/12"), always, (), True),  # 發布後才有的是側欄縮圖
-                (photo("2026/05").replace("/1.jpg", "/PXL_20220710_0355.jpg"), always, (), True), (photo("2026/05").replace("/1.jpg", "/IMG_20260430.jpg"), always, (), False),
-                ("沒有照片", always, (), True), (photo("2022/05"), some, (7, 8), True), (photo("2022/05"), some, (8,), False), (photo("2022/05"), {}, (), False)):
-            self.assertEqual(blogs.republished(body, "2026-09-05", categories, blog), expected, (body, blog))
+    def test_photo_months(self):
+        up = "https://a.example/wp-content/uploads/"
+        for url, expected in (
+                (up + "2022/05/1.jpg", "2022-05"), (up + "2026/05/PXL_20220710_0355.jpg", "2022-07"), (up + "2026/05/IMG_20260430.jpg", "2026-04"),
+                (up + "20260224174156_0_3a4a66.jpg", "2026-02"), (up + "2021/03/IMG_20260430.jpg", "2026-04"),  # 新照片補進舊文章，放在舊文章的資料夾
+                (up + "2022/01/1794414465-3a4b.jpg", "2026-11"), (up + "1794414465123.jpg", "2026-11"), (up + "26-340.jpg", None), (up + "1234567890123456.jpg", None),
+                ("https://live.staticflickr.com/65535/55696963575_6019a2c83a_b.jpg", "2026-12"),
+                ("https://farm66.static.flickr.com/65535/52533846319_139d52b302_b.jpg", "2022-06")):
+            self.assertEqual(list(blogs.photo_months(f'<img src="{url}">').values()), [expected] if expected else [], url)
+        sizes = "".join(f'<img src="{up}2026/03/a{n}.jpg">' for n in ("", "-300x200", "-scaled"))
+        self.assertEqual(len(blogs.photo_months(sizes)), 1)  # 同一張的各種尺寸
 
-    def test_left_out_without_stopping_the_paging(self):
-        page = [wp(f"某店{n}", '<img src="https://a.example/uploads/2020/01/1.jpg">') for n in range(100)]
-        last = [dict(wp("新店", '<img src="https://a.example/uploads/2099/01/1.jpg">'), link="https://blog.example/new")]
-        for post in page + last:
-            post["date"] = "2099-02-01T00:00:00"
-        pages = {"robots.txt": "", "&page=1&": json.dumps(page), "&page=2&": json.dumps(last)}
-        get = lambda url: next(body for part, body in pages.items() if part in url)
-        found = blogs.fetch_posts({**BLOG, "republishes": True}, "2098-06-01", get=get, sleep=lambda _s: None)
-        self.assertEqual([p["title"] for p in found], ["新店"])
+    def test_revisited(self):
+        for text, expected in (("<b>2026年5月</b>再訪囉", "2026-05"), ("2021年初訪，2026年再訪", "2026"), ("2026/8 二訪", "2026-08"),
+                               ("2026再訪", "2026"), ("2026 5月再訪", "2026-05"), ("2026.06.27 再訪更新", "2026-06"), ("2026.05.12(六)再訪", "2026-05"),
+                               ("2026年5月&nbsp;再訪", "2026-05"), ("2026年想要再訪", ""), ("2026年期待再訪", ""), ('<a href="/x">2026再訪別家</a>', ""),
+                               ("2026年8月更新菜單", ""), ("歡迎再訪", ""), ("2019年開幕，期待再訪", "")):
+            self.assertEqual(blogs.revisited(text), [expected] if expected else [], text)
+
+    def test_new_visit(self):
+        old = ["2022-05"] * 8
+        for months, revisited, expected in (
+                (old, "", False), (["2026-03"], "", True), (["2025-08"], "", True), (["2025-07"], "", False), ([], "", False), ([], "2026-05", True), (old, "2024-05", False), (old, "2026", True), (old, "2025", False), (old, "2099", False),
+                (old + ["2026-03"] * 2, "", False), (old + ["2026-03"] * 3, "", True), (old * 9 + ["2026-03"] * 5, "", True),
+                (old + ["2026-10"] * 9, "", True), (old + ["2026-12"] * 9, "", False)):  # 發布後才有的是側欄縮圖
+            check = {"month": "2026-09", "revisited": [revisited] if revisited else [], "photos": dict(enumerate(months))}
+            self.assertEqual(blogs.has_new_visit(check, "2025-08"), expected, (months, revisited))
+
+    def test_long_text_is_not_slow(self):
+        start = time.time()
+        for body in ("好吃" * 50000, '<img src="data:image/png;base64,' + "aB3/" * 50000 + '">', "2026年5月" * 20000):
+            blogs.photo_months(body)
+            blogs.revisited(body)
+        self.assertLess(time.time() - start, 5)
+
+    def test_photos_shared_by_many_posts_do_not_count(self):
+        banner = '<img src="https://a.example/uploads/2099/01/banner.jpg">'
+        posts = [self.post(f"舊文{n}", n, banner) for n in range(1, 6)]
+        self.assertEqual(self.fetch(posts, [500, 490, 480, 400])[0], [])
+        self.assertEqual(len(self.fetch(posts[:4], [500, 490, 480, 400])[0]), 4)
+
+    def fetch(self, posts, earlier, today=date(2099, 6, 1)):
+        asked = []
+
+        def get(url):
+            asked.append(url)
+            if url.endswith("robots.txt"):
+                return ""
+            if "before=" in url:
+                return json.dumps([{"id": n} for n in earlier])
+            return json.dumps(posts[(int(re.search(r"&page=(\d+)", url)[1]) - 1) * 100:][:100])
+        found = blogs.fetch_posts(BLOG, "2098-06-01", get=get, sleep=lambda _s: None, today=today)
+        self.assertFalse(any("check" in p for p in found))
+        return [p["title"] for p in found], asked
+
+    def post(self, title, number, body=""):
+        return {**wp(title, body, "2099-02-01T00:00:00", f"https://blog.example/{number}"), "id": number}
+
+    def test_old_number_without_new_photos_is_left_out(self):
+        new_photo = '<img src="https://a.example/uploads/2099/01/1.jpg">'
+        old = [self.post(f"舊文{n}", n) for n in range(1, 101)]  # 整頁都是舊文也要繼續翻頁
+        titles, asked = self.fetch([*old, self.post("重訪", 150, new_photo), self.post("新文章", 900)], [500, 490, 480, 400, 300])
+        self.assertEqual(titles, ["重訪", "新文章"])
+        self.assertIn("before=2098-04-02T", asked[-1])  # 一年又兩個月以前
+
+    def test_kept_when_there_is_nothing_to_compare(self):
+        self.assertEqual(self.fetch([self.post("某店", 5)], [500, 490])[0], ["某店"])  # 新開的站
+        titles, asked = self.fetch([self.post("某店", 5, '<img src="https://a.example/uploads/2099/01/1.jpg">')], [])
+        self.assertEqual((titles, len(asked)), (["某店"], 2))  # 都有新照片就不必多問一次
+
+    def test_late_added_post_does_not_raise_the_limit(self):
+        self.assertEqual(self.fetch([self.post("某店", 600)], [900, 500, 490, 480])[0], ["某店"])
+
+    def test_short_answer_is_a_failure(self):
+        with self.assertRaises(ValueError):
+            blogs.fetch_posts(BLOG, "2025-01-01", get=lambda url: "" if url.endswith("robots.txt") else "[]", sleep=lambda _s: None, at_least=1)
 
 
 class TestDerive(unittest.TestCase):
@@ -301,7 +359,7 @@ class TestFetch(unittest.TestCase):
         config = {"blogs": [dict(BLOG), {**BLOG, "name": "乙", "host": "b.example"}]}
         mode = {"fail": False}
 
-        def fetch(blog, since):
+        def fetch(blog, since, **_limit):
             if mode["fail"] and blog["host"] == "b.example":
                 raise urllib.error.URLError("down")
             return [{"title": "t", "url": f"https://{blog['host']}/{since}", "date": "2026-12-01",
@@ -326,7 +384,7 @@ class TestFetch(unittest.TestCase):
                 blogs.FACTS_VERSION = version
             self.assertIn("https://blog.example/2025-12-16", [p["url"] for p in posts])
 
-            def refused(_blog, _since):
+            def refused(_blog, _since, **_limit):
                 raise blogs.RobotsDisallowed("x")
             self.assertEqual(live.collect_blogs(tmp, TODAY, path, refused)[0], [])
 

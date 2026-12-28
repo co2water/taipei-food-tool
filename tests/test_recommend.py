@@ -99,7 +99,7 @@ class TestPostsWithoutShop(unittest.TestCase):
             self.assertEqual(names(posts=posts), [], word)
 
     def test_places_are_not_names(self):
-        for place in ("士林夜市", "公館水源市場", "JR東日本大飯店"):
+        for place in ("士林夜市", "公館水源市場", "JR東日本大飯店", "大立A館"):
             posts = [post(1, f"{place}｜阿嬤蚵仔煎", **self.AT), post(2, f"{place}｜小李滷味", **self.AT)]
             self.assertEqual(names(posts=posts), [], place)
 

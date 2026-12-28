@@ -331,16 +331,34 @@ class TestLocalBlogs(unittest.TestCase):
             self.assertEqual(self.collect(tmp, shared=Path(tmp) / "none.json")[0], ["far.example", "near.example"])
 
     def test_republished_posts_leave_the_cache(self):
-        """開始檢查重新上架的站，整年重抓時連快取裡的舊文一起拿掉；平常只補抓新文章時不動快取。"""
+        """整年重抓時，連快取裡的舊文一起拿掉；平常只補抓新文章時不動快取。"""
         with tempfile.TemporaryDirectory() as tmp:
             config = Path(tmp) / "config.json"
-            config.write_text(json.dumps({"blogs": [{"name": "近", "host": "near.example", "republishes": True}]}), encoding="utf-8")
+            config.write_text(json.dumps({"blogs": [{"name": "近", "host": "near.example", "type": "wordpress"}]}), encoding="utf-8")
             def run(facts):
                 Path(tmp, "blogs.json").write_text(json.dumps({"near.example": {"fetched_at": "2026-12-22", "facts": facts, "posts": [
                     {"title": "a", "url": "https://near.example/old", "date": "2026-09-05", "scope": "tainan"}]}}), encoding="utf-8")
-                return [p["url"] for p in live.collect_blogs(tmp, date(2026, 12, 24), config, lambda *_: [])[0]]
+                return [p["url"] for p in live.collect_blogs(tmp, date(2026, 12, 24), config, lambda *_, **limit: asked.append(limit) or [])[0]]
+            asked = []
             self.assertEqual(run(1), [])
             self.assertEqual(run(blogs.FACTS_VERSION), ["https://near.example/old"])
+            self.assertEqual(asked, [{"at_least": -5}, {}])
+
+    def test_short_full_refetch_keeps_the_cache(self):
+        """整年重抓卻少了兩成以上：沿用快取，也不記成新版，明天再試。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            config = Path(tmp) / "config.json"
+            config.write_text(json.dumps({"blogs": [{"name": "近", "host": "near.example", "type": "wordpress"}]}), encoding="utf-8")
+            old = {"near.example": {"fetched_at": "2026-12-22", "facts": 1, "posts": [
+                {"title": "a", "url": f"https://near.example/{n}", "date": "2026-09-05", "scope": "tainan"} for n in range(10)]}}
+            Path(tmp, "blogs.json").write_text(json.dumps(old), encoding="utf-8")
+
+            def fetch(_blog, _since, at_least=0):
+                self.assertEqual(at_least, 3)
+                raise ValueError("只拿到 0 篇")
+            self.assertEqual(len(live.collect_blogs(tmp, date(2026, 12, 24), config, fetch)[0]), 10)
+            kept = json.loads(Path(tmp, "blogs.json").read_text(encoding="utf-8"))["near.example"]
+            self.assertEqual((kept["facts"], kept["fetched_at"]), (1, "2026-12-22"))
 
     def test_pick(self):
         with tempfile.TemporaryDirectory() as tmp:
