@@ -45,7 +45,7 @@ class TestPick(unittest.TestCase):
         shops = [shop(1, "連鎖鍋", written(1), chain=True), shop(2, "歇業館", written(2), info={"status": "已歇業"}),
                  shop(3, "某某咖啡", written(3)), shop(4, "甜甜屋", written(4), cuisine=["甜點"]),
                  shop(5, "業配館", written(5, sponsored=True)), shop(6, "合輯館", written(6, roundup=True)),
-                 shop(7, "雷店館", written(7, "雷店館 踩雷了")), shop(8, "好好館", written(8))]
+                 shop(7, "雷店館", written(7, "雷店館 踩雷了")), shop(9, "收掉館", written(9, "收掉館 好吃(已歇業)")), shop(8, "好好館", written(8))]
         self.assertEqual(names(shops), ["好好館"])
 
     def test_praise_is_not_complaint(self):
@@ -270,7 +270,7 @@ class TestListedFile(unittest.TestCase):
     def test_valid(self):
         listed = recommend.load()["districts"]
         covered = {d for d in ALL_DISTRICTS if CITIES[city_of(d)]["name"] in recommend.CITIES}
-        self.assertEqual(len(covered), 12 + 29 + 13 + 16 + 29 + 37 + 38 + 12 + 13 + 33 + 7 + 18 + 26 + 13 + 20 + 20 + 16)
+        self.assertEqual(len(covered), 12 + 29 + 13 + 16 + 29 + 37 + 38 + 12 + 13 + 33 + 7 + 18 + 26 + 13 + 20 + 20 + 16 + 6 + 6 + 4)
         self.assertEqual(covered - set(listed), {"平溪區", "烏來區", "石碇區", "石門區", "香山區", "竹東鎮", "橫山鄉",
                                                  "北埔鄉", "寶山鄉", "尖石鄉", "台中大安區",
                                                  "左鎮區", "楠西區", "南化區", "關廟區", "龍崎區", "官田區", "西港區", "將軍區",
@@ -286,7 +286,8 @@ class TestListedFile(unittest.TestCase):
                                                  "林內鄉", "大埤鄉", "莿桐鄉", "褒忠鄉", "二崙鄉", "崙背鄉", "麥寮鄉", "台西鄉",
                                                  "東勢鄉", "元長鄉", "四湖鄉", "口湖鄉", "水林鄉", "布袋鎮", "溪口鄉", "六腳鄉",
                                                  "義竹鄉", "鹿草鄉", "大埔鄉", "關山鎮", "太麻里鄉", "綠島鄉", "海端鄉", "金峰鄉",
-                                                 "蘭嶼鄉"})  # 還沒有要核對的店名
+                                                 "蘭嶼鄉",
+                                                 "白沙鄉", "望安鄉", "七美鄉", "金湖鎮", "金沙鎮", "金寧鄉", "烈嶼鄉", "烏坵鄉", "莒光鄉"})  # 還沒有要核對的店名
         self.assertLessEqual(set(listed), covered)
         for district, items in listed.items():
             self.assertEqual(len({i["name"] for i in items}), len(items), district)

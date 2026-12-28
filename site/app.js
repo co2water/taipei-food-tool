@@ -95,7 +95,7 @@ function prepare(r) {
   const posts = postsOf(r);
   r._posts = posts.length;
   r._latest = posts.reduce((max, p) => ((p.date || "") > max ? p.date : max), "");
-  r._text = fold([r.name, r.branch, r._city, r.district, officialName(r.district), r.address, ...(r.cuisine || []), ...(r.tags || []),
+  r._text = fold([r.name, r.branch, r._city, shortCity(r._city), r.district, officialName(r.district), r.address, ...(r.cuisine || []), ...(r.tags || []),
     ...(r.michelin ? [awardOf(r) && awardOf(r).label, "米其林", ...(r.michelin.names || [])] : [])].join(" "));
   // 沒有食記的店：資料越完整越前面，連鎖店往後放
   r._info = [(r.cuisine || []).length, r.opening_hours, r.address, r.phone, r.website]
@@ -202,7 +202,7 @@ function locate() {
     if ($("sort").value === sortThen) sortByNear();  // 等待時自己改了排序，就照自己選的
     applyFilters();
     const nearest = state.shops.reduce((min, r) => Math.min(min, r._away), Infinity);
-    notice(nearest > 5000 ? "你附近沒有收錄的店（目前有台北、新北、基隆、桃園、新竹、苗栗、台中、彰化、南投、雲林、嘉義、台南、高雄、屏東、宜蘭、花蓮、台東），仍依距離由近到遠排列。"
+    notice(nearest > 5000 ? "你附近沒有收錄的店，仍依距離由近到遠排列。"
       : `距離是直線距離${coords.accuracy > 500 ? `，這次定位的誤差約 ${distanceText(coords.accuracy)}` : ""}。本站不會收到或儲存你的位置；開啟地圖時，會向 OpenStreetMap 下載附近的圖磚。`);
   }, (err) => { fail(LOCATE_ERRORS[err.code] || LOCATE_ERRORS[2]); },
   { enableHighAccuracy: true, timeout: 12000, maximumAge: 60000 });
@@ -211,7 +211,7 @@ function locate() {
 /* ---------- 各區推薦 ---------- */
 /* 名次由 pipeline/recommend.py 每天算好；這裡只負責顯示。沿用地區選單，網址與分享就不必另外處理 */
 const hasPicks = () => Object.keys(state.picks).length > 0;
-const shortCity = (city) => city.replace(/縣市$|[縣市]$/, "");  // 新竹縣市 → 新竹
+const shortCity = (city) => city === "連江縣" ? "馬祖" : city.replace(/縣市$|[縣市]$/, "");  // 新竹縣市 → 新竹
 /* 目前選的地區在哪個有推薦的市；沒選地區或選了其他縣市時是空字串 */
 function picksCity() {
   const place = $("district").value;
@@ -717,7 +717,7 @@ async function init() {
   Object.entries(state.meta.cities || {}).forEach(([city, districts]) => districts.forEach((d) => state.cityOf.set(d, city)));
   state.shops.forEach((r) => { r._city = cityText(r.district); });
   state.picks = Object.fromEntries(Object.entries(data.recommendations || {}).filter(([, areas]) => Object.values(areas).some((items) => items.length)));
-  state.latest.forEach((p) => { state.postByUrl.set(p.url, p); p._text = fold([p.title, p.city, p.address, p.source, p.author].join(" ")); });
+  state.latest.forEach((p) => { state.postByUrl.set(p.url, p); p._text = fold([p.title, p.city, shortCity(p.city || ""), p.address, p.source, p.author].join(" ")); });
   const collator = new Intl.Collator("zh-Hant-TW");
   [...state.shops].sort((a, b) => collator.compare(a.name, b.name)).forEach((r, i) => { r._order = i; });
   state.shops.forEach((r) => { prepare(r); state.byId.set(r.id, r); });

@@ -1,8 +1,10 @@
 """部落格來源：robots 判斷、事實抽取、快取與失敗隔離、配對規則。全部離線。"""
+import gzip
 import json
 import re
 import tempfile
 import unittest
+import unittest.mock
 import urllib.error
 from datetime import date
 from pathlib import Path
@@ -60,9 +62,45 @@ class TestAddresses(unittest.TestCase):
         self.assertEqual(addresses.find_phones("+886 38 359 819、+886 3 936 1234"), ["3-8359819", "3-9361234"])
         self.assertEqual(addresses.find_phones("037-123456、(037)123-456、049-298-1234、(08)755-1234、08 889 9575"),
                          ["3-7123456", "4-92981234", "8-7551234", "8-8899575"])
-        self.assertEqual(addresses.find_phones("0800-123456、0800123456、082-312345"), [])  # 免付費電話、金門
+        self.assertEqual(addresses.find_phones("0800-123456、0800123456"), [])  # 免付費電話
+        self.assertEqual(addresses.find_phones("06-926-9220、(082)311-943、+886 82 321561、0836-22847、+886 836 55545、08-7551234"),
+                         ["6-9269220", "8-2311943", "8-2321561", "8-3622847", "8-3655545", "8-7551234"])  # 金門是 082、馬祖是 0836
         self.assertEqual(addresses.find_phones("049-2-981234、+886 49 2422 279"), ["4-92981234", "4-92422279"])
         self.assertEqual(addresses.find_phones("2026-06 100 2025"), [])  # 日期不是電話
+
+
+class TestGet(unittest.TestCase):
+    def test_gzip(self):
+        for body, headers in ((gzip.compress("食記".encode()), {"Content-Encoding": "gzip"}), ("食記".encode(), {})):
+            response = unittest.mock.MagicMock(headers=headers)
+            response.__enter__.return_value = response
+            response.read.return_value = body
+            with unittest.mock.patch("urllib.request.urlopen", return_value=response):
+                self.assertEqual(blogs._get("https://a.example/"), "食記")
+
+
+class TestRepublished(unittest.TestCase):
+    """有的站把舊文改成今年的日期重新上架，不能算近一年的食記。"""
+
+    def test_newest_photo_before_the_post(self):
+        photo = '<img src="https://a.example/wp-content/uploads/{}/1.jpg">'.format
+        always, some = {"republishes": True}, {"republishes": [7]}
+        for body, blog, categories, expected in (
+                (photo("2022/05"), always, (), True), (photo("2022/05") + photo("2026/03"), always, (), False),
+                (photo("2025/09"), always, (), False), (photo("2025/08"), always, (), True), (photo("2022/05") + photo("2026/12"), always, (), True),  # 發布後才有的是側欄縮圖
+                (photo("2026/05").replace("/1.jpg", "/PXL_20220710_0355.jpg"), always, (), True), (photo("2026/05").replace("/1.jpg", "/IMG_20260430.jpg"), always, (), False),
+                ("沒有照片", always, (), True), (photo("2022/05"), some, (7, 8), True), (photo("2022/05"), some, (8,), False), (photo("2022/05"), {}, (), False)):
+            self.assertEqual(blogs.republished(body, "2026-09-05", categories, blog), expected, (body, blog))
+
+    def test_left_out_without_stopping_the_paging(self):
+        page = [wp(f"某店{n}", '<img src="https://a.example/uploads/2020/01/1.jpg">') for n in range(100)]
+        last = [dict(wp("新店", '<img src="https://a.example/uploads/2099/01/1.jpg">'), link="https://blog.example/new")]
+        for post in page + last:
+            post["date"] = "2099-02-01T00:00:00"
+        pages = {"robots.txt": "", "&page=1&": json.dumps(page), "&page=2&": json.dumps(last)}
+        get = lambda url: next(body for part, body in pages.items() if part in url)
+        found = blogs.fetch_posts({**BLOG, "republishes": True}, "2098-06-01", get=get, sleep=lambda _s: None)
+        self.assertEqual([p["title"] for p in found], ["新店"])
 
 
 class TestDerive(unittest.TestCase):
@@ -78,7 +116,7 @@ class TestDerive(unittest.TestCase):
     def test_outside_and_roundup(self):
         p = self.derive("板橋好店", "地址：新北市板橋區文化路一段1號")
         self.assertEqual((p["scope"], p["district"]), ("new_taipei", "板橋區"))
-        self.assertEqual(self.derive("澎湖好店", "地址：澎湖縣馬公市中正路1號")["scope"], "outside")
+        self.assertEqual(self.derive("澎湖好店", "地址：澎湖縣馬公市中正路1號")["scope"], "penghu")
         p = self.derive("某店", "地址：404台中市北區學士路1號 電話 (04)2233-4455")
         self.assertEqual((p["scope"], p["district"], p["phone"]), ("taichung", "台中北區", "4-22334455"))
         p = self.derive("某店", "地址：新竹縣竹北市光明六路東一段12號，電話：03-5551234")
@@ -99,6 +137,12 @@ class TestDerive(unittest.TestCase):
                 ("地址：苗栗頭份市中正二路210號", "miaoli", "頭份市", "苗栗縣頭份市中正二路210號"),
                 ("地址：南投縣信義鄉明德村玉山路1號", "nantou", "信義鄉", "南投縣信義鄉明德村玉山路1號"),
                 ("地址：屏東縣霧臺鄉中山路1號", "pingtung", "霧台鄉", "屏東縣霧台鄉中山路1號"),
+                ("地址：880澎湖縣馬公市民族路88號", "penghu", "馬公市", "澎湖縣馬公市民族路88號"),
+                ("地址：馬公市鎖港里鎖管港121-2號", "penghu", "馬公市", "澎湖縣馬公市鎖港里鎖管港121-2號"),  # 離島的門牌多半沒有路名
+                ("地址：澎湖縣西嶼鄉外垵村4-8號", "penghu", "西嶼鄉", "澎湖縣西嶼鄉外垵村4-8號"),
+                ("地址：金門縣金湖鎮小徑73號", "kinmen", "金湖鎮", "金門縣金湖鎮小徑73號"),
+                ("地址：金門縣金城鎮民生路45巷1號", "kinmen", "金城鎮", "金門縣金城鎮民生路45巷1號"),
+                ("地址：連江縣北竿塘岐村273之8號", "lienchiang", "北竿鄉", "連江縣北竿鄉塘岐村273之8號"),
                 ("地址：台北市信義區基隆路一段1號", "taipei", "信義區", "台北市信義區基隆路一段1號")):
             p = self.derive("某店", text)
             self.assertEqual((p["scope"], p.get("district"), p.get("address")), (scope, district, address), text)
@@ -106,7 +150,7 @@ class TestDerive(unittest.TestCase):
         self.assertEqual((p["scope"], p["district"], p.get("address")), ("yilan", "員山鄉", None))
         self.assertEqual(self.derive("某店", "地址：花蓮縣富里鄉羅山71號")["district"], "富里鄉")
         p = self.derive("[澎湖]某某甕缸雞", "台南市安平區建平十七街3號")  # 內文只寫了別家分店的門牌
-        self.assertEqual((p["scope"], p.get("address")), ("outside", None))
+        self.assertEqual((p["scope"], p.get("address")), ("penghu", None))
         # 文中另有別市分店的門牌、電話：用和標題相符的那一個
         p = self.derive("【新竹某某窯烤雞】芎林美食推薦", "新竹縣芎林鄉富林路二段556-1號 03-592-1234 南投店 南投縣草屯鎮中正路1號 049-2802217")
         self.assertEqual((p["district"], p["phone"]), ("芎林鄉", "3-5921234"))

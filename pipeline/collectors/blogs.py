@@ -7,6 +7,7 @@
 """
 from __future__ import annotations
 
+import gzip
 import json
 import re
 import time
@@ -21,7 +22,7 @@ from html import unescape
 
 from .. import addresses, prices
 from ..cities import CITY_PREFIX, city_of
-from ..extract import OTHER_CITIES, classify_scope
+from ..extract import classify_scope
 from ..locate import district_in_title
 
 USER_AGENT = "taipei-food-tool/0.1 (+https://github.com/co2water/taipei-food-tool)"
@@ -29,7 +30,7 @@ DELAY_SECONDS = 2.0
 MAX_DELAY_SECONDS = 60
 PAGE_SIZE = 100
 MAX_PAGES = 15
-FACTS_VERSION = 11  # derive() 抽取的欄位有增減時加一，快取會重新回溯一年
+FACTS_VERSION = 12  # derive() 抽取的欄位有增減時加一，快取會重新回溯一年
 TAIPEI_TZ = timezone(timedelta(hours=8))
 CONTENT_TAG = "{http://purl.org/rss/1.0/modules/content/}encoded"
 
@@ -47,9 +48,12 @@ class RobotsDisallowed(RuntimeError):
 
 def _get(url, timeout=60):
     url = urllib.parse.quote(url, safe=":/?&=%[]")
-    request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+    request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept-Encoding": "gzip"})
     with urllib.request.urlopen(request, timeout=timeout) as response:
-        return response.read().decode("utf-8-sig", errors="replace")
+        body = response.read()
+        if response.headers.get("Content-Encoding") == "gzip":  # 一頁文章壓縮後只剩五分之一
+            body = gzip.decompress(body)
+    return body.decode("utf-8-sig", errors="replace")
 
 
 def robots_allows(robots_text, url, agent=USER_AGENT):
@@ -98,14 +102,10 @@ def derive(title, url, day, body, blog, categories=()):
     main = None if roundup else addresses.main_address(text, found, None if named == "taipei" else named, district)  # 外圍的店也常標「台北美食」
     area = None if roundup or main else addresses.labelled_place(text)
     place = re.match(r"\s*[\[【]([^\]】]{2,4})[\]】]", title)
-    if place and place[1] in OTHER_CITIES:  # 「[南投]…」：內文的門牌是別家分店
-        main, area, scope = None, None, "outside"
-    elif main and place and CITY_PREFIX.get(place[1], main["city"]) not in (main["city"], "taipei"):
-        main, area, scope = None, None, CITY_PREFIX[place[1]]  # 「[彰化]…」同理；「[台北]」常連新北一起寫，仍看門牌
+    if main and place and CITY_PREFIX.get(place[1], main["city"]) not in (main["city"], "taipei"):
+        main, area, scope = None, None, CITY_PREFIX[place[1]]  # 「[彰化]…」：內文的門牌是別家分店；「[台北]」常連新北一起寫，仍看門牌
     elif main:
         scope = main["city"]
-    elif addresses.labelled_outside(text):
-        area, scope = None, "outside"
     elif area:
         scope = city_of(area)
     else:
@@ -143,13 +143,40 @@ def drop_repeated_prices(posts):
     return posts
 
 
+_PHOTO_RE = re.compile(r"/(20\d\d)/(\d\d)/([^\"\s<>]+?)\.(?:jpe?g|png|webp|gif)", re.I)
+_TAKEN_RE = re.compile(r"(?<!\d)(20[012]\d)(0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])(?!\d)")  # 相機取的檔名「PXL_20220710_…」
+
+
+def _photo_month(year, month, name):
+    """照片的年月：檔名寫了拍攝日就用拍攝日，舊照片重新上傳不算新的。"""
+    taken = _TAKEN_RE.search(name)
+    return min(f"{year}-{month}", f"{taken[1]}-{taken[2]}") if taken else f"{year}-{month}"
+
+
+def republished(body, day, categories, blog):
+    """改了發布日期重新上架的舊文：發布日以前最新的照片是一年多以前拍攝或上傳的，或根本看不出照片日期。
+
+    只檢查設定檔標了 republishes 的站（true 是全部文章，或列出要檢查的分類）。"""
+    scope = blog.get("republishes")
+    if not scope or scope is not True and not set(scope) & set(categories):
+        return False
+    months = [_photo_month(*found) for found in _PHOTO_RE.findall(body or "")]
+    newest = max((m for m in months if m <= day[:7]), default="")  # 之後的月份是側欄或推薦文章的縮圖
+    return newest < f"{int(day[:4]) - 1}{day[4:7]}"
+
+
 def parse_wordpress(payload, blog):
     items = json.loads(payload.strip())
     if not isinstance(items, list):
         raise ValueError("REST API 回應不是文章清單")
-    return [derive(i["title"]["rendered"], i["link"], i["date"][:10],
-                   i.get("content", {}).get("rendered", ""), blog, i.get("categories", ()))
-            for i in items]
+    posts = []
+    for i in items:
+        body, day, categories = i.get("content", {}).get("rendered", ""), i["date"][:10], i.get("categories", ())
+        post = derive(i["title"]["rendered"], i["link"], day, body, blog, categories)
+        if republished(body, day, categories, blog):
+            post["republished"] = True  # 先留著：fetch_posts 要用篇數判斷還有沒有下一頁
+        posts.append(post)
+    return posts
 
 
 def parse_rss(xml_text, blog):
@@ -254,7 +281,7 @@ def fetch_posts(blog, since, get=_get, sleep=time.sleep):
                         break
                     raise
                 full = count >= PAGE_SIZE
-            posts.update((p["url"], p) for p in found if p["date"] >= since)
+            posts.update((p["url"], p) for p in found if p["date"] >= since and not p.get("republished"))
             if not full:
                 break
     return list(posts.values())

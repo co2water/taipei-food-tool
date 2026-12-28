@@ -22,14 +22,33 @@ _PLACE_RE = re.compile(rf"\d{{0,6}}\s*(?P<city>{AREA_ALT})\s*(?P<district>{RAW_A
 # 縣轄市和鄉鎮的名稱全台不重複，常省略縣名：「宜蘭市中山路」「花蓮吉安鄉中央路」「羅東鎮公正路」
 _TOWN_COUNTY = {raw: area for city in CITIES.values() for area, names in city["areas"].items()
                 if area.endswith("縣") for raw in names}
-_TOWN_RE = re.compile(rf"(?<![縣一-鿿])(?:宜蘭|花蓮|新竹|苗栗|南投|屏東|彰化|雲林|嘉義|台東)?\s*({'|'.join(_TOWN_COUNTY)})")
+_TOWN_RE = re.compile(rf"(?<![縣一-鿿])(?:宜蘭|花蓮|新竹|苗栗|南投|屏東|彰化|雲林|嘉義|台東|澎湖|金門|馬祖|連江)?\s*({'|'.join(_TOWN_COUNTY)})")
 _LABEL_RE = re.compile(r"(?:地址|店址|地點|位置|Address|Add)\s*[:：︰｜|】\]]?\s*", re.I)
-_OTHER_CITY_RE = re.compile(
-    r"\d{0,6}\s*(?:澎湖縣|金門縣|連江縣)")
+# 離島的門牌多半沒有路名，寫的是村里或聚落：「湖西鄉湖西村141-1號」「馬公市鎖港里鎖管港121-2號」「北竿鄉塘岐村273之8號」
+_ISLANDS = {key: names for key in ("penghu", "kinmen", "lienchiang") for names in CITIES[key]["areas"].values()}
+_SPOT_RE = re.compile(
+    rf"(?P<city>澎湖縣|金門縣|連江縣)\s*(?P<district>{'|'.join(n for names in _ISLANDS.values() for n in names)})\s*"
+    r"(?:(?P<village>[一-鿿]{1,4}?[里村])(?![里村])\s*)?(?:\d{1,3}鄰\s*)?(?P<spot>[一-鿿]{1,5}?)?\s*"
+    r"(?P<no>\d+)(?:\s*[-之]\s*(?P<sub>\d+))?\s*號(?:\s*之\s*(?P<sub2>\d+)(?!\s*樓))?")
+_SPOT_ALIAS = {"福沃": "福澳", "塘歧": "塘岐"}
+_ISLET_RE = re.compile(r"(?:連江縣?|馬祖)\s*(南竿|北竿|東引|莒光)(?!鄉)島?(?=\s*[一-鿿]{2}村)")  # 「連江縣北竿塘岐村」漏了鄉
 # 02、04 是 8 碼，03、05、06、07、08 是 7 碼；彰化的 04 是 7、8 開頭的 7 碼。
-# 08 之後 7、8 是屏東，9 是台東（0800 是免付費電話，082 是金門）
+# 08 之後 7、8 是屏東，9 是台東，2 是金門，36 是馬祖（0800 是免付費電話）
 _PHONE_RE = re.compile(r"(?<!\d)(?<!\d[-/])(?:\+?886[\s\-]*|\(?0\)?)\(?(?:([24])\)?[\s\-)]*(\d{4})[\s\-]*(\d{4})|"
-                       r"([3567]|4(?=\)?[\s\-)]*[78])|8(?=\)?[\s\-)]*[789]))\)?[\s\-)]*(\d{3})[\s\-]*(\d{4}))(?!\d)")
+                       r"([3567]|4(?=\)?[\s\-)]*[78])|8(?=\)?[\s\-)]*(?:[2789]|36)))\)?[\s\-)]*(\d{3})[\s\-]*(\d{4}))(?!\d)")
+
+
+def fix_spots(text):
+    """離島地名的異寫統一。"""
+    for old, new in _SPOT_ALIAS.items():
+        text = text.replace(old, new)
+    return text
+
+
+def _spot_key(match):
+    """沒有路名的門牌：聚落名當成路名（「湖西村141號」「湖西村湖西141號」都是「湖西||||141」）。"""
+    place = re.sub("^[東西]莒", "", match["spot"] or (match["village"] or "")[:-1])  # 莒光鄉的兩個島
+    return f"{fix_spots(place)}||||{int(match['no'])}" if place else None
 
 
 def _number(text):
@@ -51,14 +70,27 @@ def _key(match):
 
 def door_key(address):
     """和 street_key 一樣，但「之 1」也算進去（「18之1號」是「…|18-1」）：鄉下的之幾號可以差好幾百公尺。"""
+    spot = _spot(address)
+    if spot:
+        return _spot_key(spot) + (f"-{int(spot['sub'] or spot['sub2'])}" if spot["sub"] or spot["sub2"] else "")
     match = _street(re.sub(rf"號\s*之\s*({_NUM})(?!\s*樓)", r"之\1號", unicodedata.normalize("NFKC", address or "")))  # 「12號之1」就是「12之1號」
     return match and _key(match) + (f"-{_number(match['sub'])}" if match["sub"] else "")
 
 
 def street_key(address):
     """由店家地址取門牌 key（OSM 地址常省略市區），抽不到回 None。"""
+    spot = _spot(address)
+    if spot:
+        return _spot_key(spot)
     match = _street(address)
     return _key(match) if match else None
+
+
+def _spot(address):
+    """離島沒有路名的門牌；有路名或看不出聚落時回 None。"""
+    text = _clean(address or "")
+    match = _SPOT_RE.search(text)
+    return match if match and _spot_key(match) and not _ADDRESS_RE.search(text) else None
 
 
 def _street(address):
@@ -70,22 +102,25 @@ def _street(address):
 
 def _clean(text):
     """全形轉半形，並補上鄉鎮前省略的縣名。"""
-    return _TOWN_RE.sub(lambda m: _TOWN_COUNTY[m.group(1)] + m.group(1),
-                        unicodedata.normalize("NFKC", plain_tai(text)))
+    text = _ISLET_RE.sub(r"連江縣\1鄉", unicodedata.normalize("NFKC", plain_tai(text)))
+    return _TOWN_RE.sub(lambda m: _TOWN_COUNTY[m.group(1)] + m.group(1), text)
 
 
 def find_addresses(text):
     """找出文中所有涵蓋城市的門牌（市名與區不相符的寫法略過）。"""
     text = _clean(text)
     found = []
-    for m in _ADDRESS_RE.finditer(text):
+    matches = [(m, _key(m)) for m in _ADDRESS_RE.finditer(text)]
+    starts = {m.start() for m, _ in matches}
+    matches += [(m, _spot_key(m)) for m in _SPOT_RE.finditer(text) if m.start() not in starts]
+    for m, key in sorted(matches, key=lambda item: item[0].start()):
         city = CITY_PREFIX[m["city"]]
         district = resolve(city, m["district"])
-        if not district:
+        if not district or not key:
             continue
         found.append({"text": re.sub(r"\s+", "", m.group(0)).replace("臺", "台", 1),
                       "district": district, "city": city,
-                      "key": f"{district}|{_key(m)}", "start": m.start()})
+                      "key": f"{district}|{key}", "start": m.start()})
     return found
 
 
@@ -109,12 +144,6 @@ def main_address(text, found, city=None, district=None):
         if len(same) == 1:
             return same[0]
     return None
-
-
-def labelled_outside(text):
-    """「地址：」後面是不是涵蓋城市以外的縣市。"""
-    text = unicodedata.normalize("NFKC", text or "")
-    return any(_OTHER_CITY_RE.match(text, m.end()) for m in _LABEL_RE.finditer(text))
 
 
 def labelled_place(text):
@@ -141,6 +170,11 @@ def find_phones(text):
                   lambda m: "04-9" + re.sub(r"\D", "", m[1]), text)
     text = re.sub(r"(?<!\d)(?:\+?886[\s\-]*|\(?0)89\)?[\s\-]*(\d(?:[\s\-]?\d){5})(?!\d)",
                   lambda m: "08-9" + re.sub(r"\D", "", m[1]), text)
+    # 金門是 082 加 6 碼，馬祖是 0836 加 5 碼
+    text = re.sub(r"(?<!\d)(?:\+?886[\s\-]*|\(?0)82\)?[\s\-]*(\d(?:[\s\-]?\d){5})(?!\d)",
+                  lambda m: "08-2" + re.sub(r"\D", "", m[1]), text)
+    text = re.sub(r"(?<!\d)(?:\+?886[\s\-]*|\(?0)836\)?[\s\-]*(\d(?:[\s\-]?\d){4})(?!\d)",
+                  lambda m: "08-36" + re.sub(r"\D", "", m[1]), text)
     found = []
     for area, a, b, short, c, d in _PHONE_RE.findall(text):
         found.append(a + b if area == "2" else f"{area}-{a}{b}" if area else f"{short}-{c}{d}")
@@ -151,7 +185,8 @@ def find_phones(text):
 _PHONE_AREAS = {"taipei": "", "new_taipei": "", "keelung": "", "taoyuan": ("3-",), "hsinchu": ("3-",),
                 "miaoli": ("3-", "4-"), "taichung": ("4-2", "4-3"), "nantou": ("4-9",), "tainan": ("6-",),
                 "kaohsiung": ("7-",), "pingtung": ("8-7", "8-8"), "yilan": ("3-9",), "hualien": ("3-8",),
-                "changhua": ("4-7", "4-8", "4-9"), "yunlin": ("5-",), "chiayi": ("5-",), "taitung": ("8-9",)}
+                "changhua": ("4-7", "4-8", "4-9"), "yunlin": ("5-",), "chiayi": ("5-",), "taitung": ("8-9",),
+                "penghu": ("6-9",), "kinmen": ("8-2",), "lienchiang": ("8-36",)}
 
 
 def phone_in_city(phone, city):

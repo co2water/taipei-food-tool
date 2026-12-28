@@ -28,16 +28,12 @@ CUISINE_WORDS = (
 )
 MARKETING_WORDS = (
     "台北美食", "臺北美食", "桃園美食", "新竹美食", "台中美食", "臺中美食", "台南美食", "臺南美食", "高雄美食", "宜蘭美食", "花蓮美食",
-    "基隆美食", "苗栗美食", "南投美食", "屏東美食", "彰化美食", "雲林美食", "嘉義美食", "台東美食", "臺東美食", "必吃", "必訪", "推薦", "食記", "心得", "開箱",
+    "基隆美食", "苗栗美食", "南投美食", "屏東美食", "彰化美食", "雲林美食", "嘉義美食", "台東美食", "臺東美食", "澎湖美食", "金門美食", "馬祖美食", "必吃", "必訪", "推薦", "食記", "心得", "開箱",
     "超好吃", "好吃", "人氣", "排隊", "名店", "新開幕", "新店", "懶人包",
     "總整理", "精選", "排行榜", "top", "cp值", "高cp", "平價", "奢華",
     "約會", "聚餐", "慶生", "打卡", "網美", "隱藏版", "在地人", "老饕",
 )
-# 涵蓋城市以外的台灣縣市與常見國外地點（PTT Food 版的食記多半在這些地方，
-# 標題開頭是這些地點時判定為範圍外，不進餐廳對應與審核佇列）
-OTHER_CITIES = (
-    "澎湖", "金門", "馬祖",
-)
+# 常見國外地點（標題開頭是這些地點時判定為範圍外，不進餐廳對應與審核佇列）
 FOREIGN_PLACES = (
     "札幌", "東京", "大阪", "京都", "福岡", "沖繩", "福島", "名古屋", "神戶",
     "曼谷", "清邁", "首爾", "釜山", "香港", "澳門", "深圳", "上海", "北京",
@@ -203,7 +199,8 @@ _DISH_NOT_PLACE = re.compile(
     r"|宜蘭(?:三星蔥|三星葱|蔥油餅|蔥餅|米粉羹|麻醬麵|卜肉|鴨賞|牛舌餅)|花蓮(?:扁食|炸蛋|炸彈|蔥油餅|麻糬|薯|玉里麵|水尾臭豆腐)"
     r"|基隆(?:[路河]|營養三明治|三明治|鼎邊|天婦羅|甜不辣|泡泡冰)|南投意麵|屏東(?:肉圓|黑鮪魚|鮪魚|可可|飯湯|旗魚)"
     r"|彰化(?:[路街]|銀行|肉圓|肉羹|爌肉|焢肉|控肉|貓鼠麵|麵線)|雲林[路街]|嘉義(?:[路街]|米糕|火?雞肉飯|火雞|雞肉|涼麵|涼圓|砂鍋|方塊酥|豆漿豆花|粿仔湯)"
-    r"|(?:彰化|雲林|嘉義|[台臺]東)名店|[台臺]東(?:[路街]|米苔目|臭豆腐|釋迦|洛神|肉圓)")
+    r"|(?:彰化|雲林|嘉義|[台臺]東)名店|[台臺]東(?:[路街]|米苔目|臭豆腐|釋迦|洛神|肉圓)"
+    r"|金門(?:[街館]|素食|食堂|餡餅|油條|廣東粥|麵線|高[粱梁]|快炒|魯肉飯|滷肉飯)|馬祖(?:大餅|新村|老酒|麵店|麵館)|澎湖(?:活|花枝丸|海菜|生蠔|直送|菊島|特色餐廳|海鮮館|鮮蚵|小管)")
 _DISTRICT_PREFIX_RE = re.compile(
     rf"^(?:(?P<full>{'|'.join(DISTRICTS)})|(?P<short>{'|'.join(sorted(SAFE_SHORT, key=len, reverse=True))}))"
     rf"{_LOCATION_SEPARATOR}(?P<rest>.+)$")
@@ -242,7 +239,7 @@ def _location_prefix(rest):
     match = re.match(rf"^[\u4e00-\u9fff]{{2}}市[\u4e00-\u9fff]{{1,4}}區{_LOCATION_SEPARATOR}(.+)$", text)
     if match:
         return match.group(1).strip(), None, "outside"
-    for place in sorted(OTHER_CITIES + FOREIGN_PLACES, key=len, reverse=True):
+    for place in sorted(FOREIGN_PLACES, key=len, reverse=True):
         if text.startswith(place):
             remainder = text[len(place):]
             stripped = re.sub(rf"^{_LOCATION_SEPARATOR}", "", remainder)
@@ -270,7 +267,7 @@ for _city, _data in CITIES.items():
                        for p, c in CITY_PREFIX.items() if c == _city and len(p) == 2)
     _CITY_SIGNALS.append((re.compile(rf"(?:{_labels})\s*(?:{'' if _city == 'taipei' else '美食|餐廳|'}{'|'.join(s + _NOT_PLACE.get(s, '') for s in _own)})"), _city))
 # 這些縣市的地名常拿來當料理名（宜蘭小吃、屏東肉圓），鄉鎮名在別處則少見
-_OUTLYING = ("yilan", "hualien", "keelung", "miaoli", "nantou", "pingtung", "changhua", "yunlin", "chiayi", "taitung")
+_OUTLYING = ("yilan", "hualien", "keelung", "miaoli", "nantou", "pingtung", "changhua", "yunlin", "chiayi", "taitung", "penghu", "kinmen", "lienchiang")
 # 部落格常把外圍的店也標「台北美食」：標題另有別市的區名時不判定（樹林、三峽常是一般詞，不算）
 _ELSEWHERE_HINT = re.compile("|".join(
     [s for s, d in SAFE_SHORT.items() if city_of(d) not in ("taipei", *_OUTLYING[2:]) and s not in ("樹林", "三峽")]
@@ -312,12 +309,12 @@ def _only_city(title):
     title = _DISH_NOT_PLACE.sub("", title)
     named = {city for label, city in CITY_PREFIX.items() if len(label) == 2 and label in title}
     if len(named) == 1 and not named & {"taipei", "new_taipei"} and not any(
-            place in title for place in OTHER_CITIES + FOREIGN_PLACES):
+            place in title for place in FOREIGN_PLACES):
         city = named.pop()
         if city in _OUTLYING and any(city_of(d) != city for d in towns_in(title)):
             return "unknown"  # 「【嘉義米糕】中壢觀光夜市…」：店在別市
         return city
-    if not named and not any(place in title for place in OTHER_CITIES + FOREIGN_PLACES):
+    if not named and not any(place in title for place in FOREIGN_PLACES):
         towns = {city_of(d) for d in towns_in(title)}
         lead = _LEAD_TOWN.match(title)  # 「【吉祥冰城】羅東平價綿綿冰」；「【公館美食】羅東肉羹」不算
         if len(towns) == 1 and lead and towns <= set(_OUTLYING) and city_of(SAFE_SHORT[lead.group(1)]) in towns:
@@ -335,7 +332,7 @@ def classify_scope(title="", body=""):
     title = plain_tai(title)
     rest, brackets = _strip_bracket_prefix(title)
     for bracket in brackets:
-        if bracket in OTHER_CITIES or bracket in FOREIGN_PLACES:
+        if bracket in FOREIGN_PLACES:
             return "outside"
         district = _district_in(bracket)
         if district:

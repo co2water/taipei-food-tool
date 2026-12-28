@@ -19,6 +19,8 @@ def _phone(phones):
     if len(phones) != 1:
         return None
     area, _, number = phones.pop().rpartition("-")
+    if area == "8" and number[0] in "23":  # 金門 082、馬祖 0836 的區碼較長
+        return f"082 {number[1:]}" if number[0] == "2" else f"0836 {number[2:]}"
     return f"0{area or 2} {number[:-4]} {number[-4:]}"
 
 

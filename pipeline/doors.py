@@ -64,9 +64,14 @@ def _rows(path):
     """各縣市的檔案都是「…街路段、地區、巷、弄、號、橫座標、縱座標」，只差欄名。逐列給 (街路段, 巷弄號, x, y)。"""
     if path.name.endswith(".osm.json"):
         for e in json.loads(path.read_text(encoding="utf-8")):
-            at = e.get("center") or e
-            number = e["tags"]["addr:housenumber"]
-            yield e["tags"]["addr:street"], number if "號" in number else number + "號", at["lng"] if "lng" in at else at["lon"], at["lat"]
+            at, tags = e.get("center") or e, e["tags"]
+            street, number = tags.get("addr:street") or "", tags["addr:housenumber"]
+            if not re.search("[路街道]", street):  # 離島的門牌寫聚落或村里，要連縣市鄉鎮才認得出來
+                street = "".join(tags.get(f"addr:{k}", "") for k in ("city", "district")) + (street or tags.get("addr:place") or "")
+            number = number if "號" in number else number + "號"
+            if tags.get("addr:unit") and not tags.get("addr:floor") and not re.search("[之-]", number):
+                number += f"之{tags['addr:unit']}"
+            yield street, number, at["lng"] if "lng" in at else at["lon"], at["lat"]
         return
     if path.name.endswith(".tour.json"):  # 觀光署的旅館民宿、景點、餐飲清單
         for item in next(v for v in json.loads(path.read_text(encoding="utf-8-sig")).values() if isinstance(v, list)):
@@ -105,6 +110,7 @@ def _scan(job):
     for street, rest, x, y in _rows(path):
         if street not in seen:
             plain = unicodedata.normalize("NFKC", str(street or "")).replace("臺", "台").strip()
+            plain = addresses.fix_spots(plain)
             seen[street] = plain if any(road in plain for road in roads) else None
         if not seen[street]:
             continue

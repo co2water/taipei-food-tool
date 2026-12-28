@@ -212,6 +212,17 @@ class TestCities(unittest.TestCase):
                             "meta": {"cities": {"屏東縣": ["恆春鎮", "琉球鄉"]}, "official_names": {"恆春鎮": "屏東縣恆春鎮", "琉球鄉": "屏東縣琉球鄉"}}})
         self.assertEqual(index.district("墾丁"), "恆春鎮")
         self.assertEqual(index.district("小琉球"), "琉球鄉")
+        index = core.Index({"restaurants": [{"id": "a", "name": "某店", "district": "南竿鄉"}, {"id": "b", "name": "某店", "district": "烈嶼鄉"}],
+                            "meta": {"cities": {"連江縣": ["南竿鄉"], "金門縣": ["烈嶼鄉"]}}})
+        for value, place in (("馬祖", "連江縣"), ("連江", "連江縣"), ("馬祖南竿", "南竿鄉"), ("南竿", "南竿鄉"), ("小金門", "烈嶼鄉"), ("金門", "金門縣")):
+            self.assertEqual(index.district(value), place, value)
+        self.assertEqual([shop for shop, text in index.shop_text.items() if "馬祖" in text], ["a"])  # 店家資料只寫連江縣
+
+    def test_island_coordinates_accepted(self):
+        for lat, lng in ((23.565, 119.566), (24.433, 118.317), (26.15, 119.927), (26.366, 120.49)):  # 馬公、金城、南竿、東引
+            core.search_restaurants(self.store, latitude=lat, longitude=lng)
+        with self.assertRaises(core.FoodError):
+            core.search_restaurants(self.store, latitude=24.0, longitude=119.0)  # 台灣海峽
 
     def test_new_taipei_coordinates_accepted(self):
         found = core.search_restaurants(self.store, latitude=25.17, longitude=121.44, radius_m=500)
@@ -219,7 +230,7 @@ class TestCities(unittest.TestCase):
         with self.assertRaises(core.FoodError):
             core.search_restaurants(self.store, latitude=21.5, longitude=120.74)  # 恆春外海
         with self.assertRaises(core.FoodError) as err:
-            core.search_restaurants(self.store, district="澎湖")
+            core.search_restaurants(self.store, district="沖繩")
         self.assertIn("新北市", str(err.exception))
 
 

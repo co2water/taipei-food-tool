@@ -72,10 +72,11 @@ class TestOsm(unittest.TestCase):
                 {"type": "way", "id": 2, "center": {"lat": 25.04, "lon": 121.57},
                  "tags": {"name": "範例咖啡", "amenity": "cafe"}},
                 {"type": "node", "id": 3, "lat": 25.0, "lon": 121.5, "tags": {}},
+                {"type": "node", "id": 4, "lat": 25.0, "lon": 121.5, "tags": {"name": "範例食堂 (已停業)", "amenity": "restaurant"}},
             ]
         }
         restaurants = osm.parse_overpass_response(payload)
-        self.assertEqual(len(restaurants), 2)  # 無名者略過
+        self.assertEqual(len(restaurants), 2)  # 無名、店名註明停業的略過
         self.assertEqual(restaurants[0]["cuisine"], ["taiwanese", "hotpot"])
         self.assertEqual(restaurants[0]["district"], "大安區")
         self.assertEqual(restaurants[1]["lat"], 25.04)

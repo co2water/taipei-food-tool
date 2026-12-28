@@ -31,7 +31,7 @@ async def exercise(target, label):
             assert "search_restaurants" in picks.content[0].text, picks
         else:
             assert 1 <= len(picks.structured_content["recommendations"][0]["restaurants"]) <= 10, picks
-        bad = await client.call_tool("search_restaurants", {"district": "澎湖"})  # 不在涵蓋範圍
+        bad = await client.call_tool("search_restaurants", {"district": "沖繩"})  # 不在涵蓋範圍
         assert bad.is_error and "台北市" in bad.content[0].text, bad
         assert shop["restaurant"]["google_maps"] and "total" in posts
         print(f"{label} ok：{options['restaurants']} 家、{posts['total']} 篇，第一家 {shop['restaurant']['name']}")

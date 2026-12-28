@@ -62,6 +62,22 @@ class TestDoors(unittest.TestCase):
     def test_same_road_name_far_apart_is_not_used(self):
         self.assertEqual(self.collect([self.row("甲路", "", "", "8號"), self.row("甲路", "", "", "8號", 900)], "甲路||||8"), {})
 
+    def test_island_doors_without_street(self):
+        """離島的門牌寫聚落或村里：「湖西村湖西141號」和食記寫的「湖西村141號」是同一戶。"""
+        def door(number, lat, lng, **tags):
+            return {"lat": lat, "lon": lng, "tags": {"addr:housenumber": number, **{f"addr:{k}": v for k, v in tags.items()}}}
+        rows = {"penghu.osm.json": [door("141號", 23.58, 119.65, city="澎湖縣", district="湖西鄉", place="湖西", unit="1")],
+                "lienchiang.osm.json": [door("273之8", 26.22, 119.99, city="連江縣", district="北竿鄉", street="塘岐村"),
+                                        door("28", 25.9553, 119.9733, city="連江縣", district="莒光鄉", place="大坪村"),
+                                        door("80", 26.158, 119.944, city="連江縣", district="南竿鄉", place="福沃村")]}
+        with tempfile.TemporaryDirectory() as tmp:
+            for name, elements in rows.items():
+                Path(tmp, name).write_text(json.dumps(elements), encoding="utf-8")
+            found = doors.collect(tmp, {"湖西鄉": {"湖西||||141-1"}, "北竿鄉": {"塘岐||||273-8"}, "莒光鄉": {"大坪||||28"}, "南竿鄉": {"福澳||||80"}})
+        for address, district in (("澎湖縣湖西鄉湖西村141-1號", "湖西鄉"), ("連江縣北竿塘岐村273之8號", "北竿鄉"), ("連江縣莒光鄉東莒大坪村28號", "莒光鄉"),
+                                  ("連江縣南竿鄉福沃村80號", "南竿鄉"), ("連江縣南竿鄉福澳村80號", "南竿鄉")):
+            self.assertIsNotNone(doors.find(found, district, address), address)
+
     def test_find(self):
         points = {D: {"甲路||||8": [25.0, 121.5], "甲路||||9": [25.1, 121.6, 1]}}
         self.assertEqual(doors.find(points, D, "台北市大安區甲路8號1樓"), (25.0, 121.5, False))
@@ -75,7 +91,7 @@ class TestDoors(unittest.TestCase):
         for district, points in data["points"].items():
             for key, at in points.items():
                 self.assertRegex(key, r"^[^|]+(\|\w*){3}\|\d+(-\d+)?$")
-                self.assertTrue(21.8 < at[0] < 25.4 and 119.9 < at[1] < 122.1 and at[2:] in ([], [1]), (district, key, at))
+                self.assertTrue(21.8 < at[0] < 26.5 and 118.1 < at[1] < 122.1 and at[2:] in ([], [1]), (district, key, at))
 
 
 class TestAdd(unittest.TestCase):
@@ -185,7 +201,7 @@ class TestAdd(unittest.TestCase):
             self.assertEqual(data["restaurants"][-1].get("phone"), expected)
 
     def test_phone(self):
-        for phones, expected in ((["27001234"], "02 2700 1234"), (["5-5346701", "5-5346701"], "05 534 6701"), (["4-22001234"], "04 2200 1234"), (["27001234", "27005678"], None), ([], None)):
+        for phones, expected in ((["27001234"], "02 2700 1234"), (["5-5346701", "5-5346701"], "05 534 6701"), (["4-22001234"], "04 2200 1234"), (["8-2311943"], "082 311943"), (["8-3622847"], "0836 22847"), (["8-7551234"], "08 755 1234"), (["27001234", "27005678"], None), ([], None)):
             self.assertEqual(places._phone(phones), expected, phones)
 
 

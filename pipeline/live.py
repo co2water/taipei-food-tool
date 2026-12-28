@@ -27,12 +27,13 @@ OSM_MAX_AGE_DAYS = 7
 OSM_MIN_POIS = {"臺北市": 5000, "新北市": 3500, "桃園市": 1900, "新竹市": 500, "新竹縣": 450, "臺中市": 3500,
                 "臺南市": 1600, "高雄市": 1500, "宜蘭縣": 350, "花蓮縣": 500,
                 "基隆市": 230, "苗栗縣": 270, "南投縣": 500, "屏東縣": 500,
-                "彰化縣": 800, "雲林縣": 220, "嘉義市": 330, "嘉義縣": 250, "臺東縣": 350}
+                "彰化縣": 800, "雲林縣": 220, "嘉義市": 330, "嘉義縣": 250, "臺東縣": 350,
+                "澎湖縣": 55, "金門縣": 60, "連江縣": 45}
 # PTT 標題多半寫「新北板橋」，但也有只寫「三重」「竹北」的，大區各搜一次
 PTT_QUERIES = ("台北", "新北", "板橋", "三重", "中和", "永和", "新莊", "新店", "土城", "蘆洲",
                "汐止", "淡水", "林口", "樹林", "桃園", "中壢", "新竹", "竹北", "台中", "台南", "高雄", "宜蘭", "羅東", "礁溪", "花蓮",
                "基隆", "苗栗", "頭份", "南投", "屏東", "墾丁",
-               "彰化", "員林", "雲林", "斗六", "嘉義", "台東")
+               "彰化", "員林", "雲林", "斗六", "嘉義", "台東", "澎湖", "金門", "馬祖")
 PTT_MAX_PAGES = 20
 PTT_KEEP_DAYS = 365
 FETCH_ERRORS = (OSError, ValueError, http.client.HTTPException, EOFError, zlib.error)  # 斷線、逾時、內容不完整
@@ -92,7 +93,7 @@ def collect_osm_all(cache_dir, today=None, fetch=osm.fetch_city_restaurants):
             print(f"{CITIES[city]['name']} OSM 沒有任何資料（{err}），這次先略過", file=sys.stderr)
             error = err
             continue
-        pois += found
+        pois += [p for p in found if not osm.CLOSED_RE.search(p["name"])]  # 快取裡可能還有
         dates.append(fetched_at)
     if not dates:
         raise error
@@ -175,7 +176,10 @@ def collect_blogs(cache_dir, today=None, config=BLOGS_PATH, fetch=blogs.fetch_po
         posts, fetched_at, facts = {p["url"]: p for p in old["posts"]}, old["fetched_at"], old.get("facts")
         try:
             if local is None:
-                posts.update({p["url"]: p for p in fetch(blog, since)})
+                fresh = {p["url"]: p for p in fetch(blog, since)}
+                if blog.get("republishes") and since == oldest:  # 整年重抓：這次沒收的舊文，快取裡的也要拿掉
+                    posts = {}
+                posts.update(fresh)
                 fetched_at, facts = today.isoformat(), blogs.FACTS_VERSION
         except blogs.RobotsDisallowed:
             print(f"{blog['host']} 的 robots.txt 已不允許抓取，停用並移除其文章", file=sys.stderr)

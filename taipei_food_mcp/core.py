@@ -56,7 +56,11 @@ def _cache_path():
 
 
 # 比鄉鎮名更常用的地名
-LANDMARKS = {"小琉球": "琉球鄉", "墾丁": "恆春鎮", "日月潭": "魚池鄉", "清境": "仁愛鄉", "奮起湖": "竹崎鄉", "都蘭": "東河鄉"}
+LANDMARKS = {"小琉球": "琉球鄉", "墾丁": "恆春鎮", "日月潭": "魚池鄉", "清境": "仁愛鄉", "奮起湖": "竹崎鄉", "都蘭": "東河鄉",
+             "吉貝": "白沙鄉", "二崁": "西嶼鄉", "小金門": "烈嶼鄉", "東莒": "莒光鄉", "西莒": "莒光鄉"}
+
+# 台灣本島與小島、澎湖、金門（含烏坵）、馬祖的範圍：南、西、北、東
+BOUNDS = ((21.85, 120.0, 25.35, 122.05), (23.15, 119.25, 23.85, 119.75), (24.3, 118.1, 25.05, 119.5), (25.9, 119.8, 26.45, 120.55))
 
 
 def fold(text):
@@ -147,10 +151,11 @@ class Index:
         names = self.meta.get("official_names") or {}
         self.official = {d: names.get(d, city + d) for d, city in self.city_of.items()}
         self.cities = {city: sum(self.city_of.get(r.get("district")) == city for r in self.shops) for city in cities}
+        self.nickname = {"連江縣": "馬祖"}  # 大家說的是馬祖，搜尋「馬祖 海鮮」也要找得到
         self.shop_text = {r["id"]: fold(" ".join(map(str, (
             r.get("name"), r.get("branch") or "", r.get("district") or "", r.get("address") or "",
             *r.get("cuisine", ()), *r.get("tags", ()), *(r.get("michelin") or {}).get("names", ()),
-            self.city_of.get(r.get("district"), ""), self.official.get(r.get("district"), ""))))) for r in self.shops}
+            self.city_of.get(r.get("district"), ""), self.nickname.get(self.city_of.get(r.get("district")), ""), self.official.get(r.get("district"), ""))))) for r in self.shops}
         self.districts, self.cuisines = {}, {}
         for r in self.shops:
             if r.get("district"):
@@ -163,7 +168,7 @@ class Index:
         if not value:
             return None
         folded = fold(value)
-        folded = LANDMARKS.get(folded, folded)
+        folded = re.sub(r"^馬祖", "連江", LANDMARKS.get(folded, folded)) if "連江縣" in self.cities else LANDMARKS.get(folded, folded)
         for city in self.cities:
             if folded in (city, city[:2]):
                 return city
@@ -295,9 +300,9 @@ def search_restaurants(store, query="", district=None, cuisine=None, latitude=No
     if (latitude is None) != (longitude is None):
         raise FoodError("latitude 和 longitude 要一起給。")
     near = latitude is not None
-    if near and not (21.85 <= latitude <= 25.35 and 120.0 <= longitude <= 122.05):
-        raise FoodError(f"座標不在涵蓋範圍附近。本資料只有{'、'.join(index.cities)}，請確認 latitude 約 21.9–25.3、"
-                        "longitude 約 120.0–122.0。")
+    if near and not any(s <= latitude <= n and w <= longitude <= e for s, w, n, e in BOUNDS):
+        raise FoodError(f"座標不在涵蓋範圍附近。本資料只有{'、'.join(index.cities)}，請確認 latitude 約 21.9–26.4、"
+                        "longitude 約 118.1–122.0。")
     if near and not 50 <= radius_m <= 10_000:
         raise FoodError("radius_m 請給 50 到 10000 公尺。")
     if price is not None and price not in PRICE_TIERS:
@@ -457,7 +462,7 @@ def search_food_posts(store, query="", district=None, source="all", since_days=3
             continue
         if price and (p.get("price") or {}).get("tier") != price:
             continue
-        text = fold(" ".join(str(p.get(k) or "") for k in ("title", "city", "address", "district", "source", "author")))
+        text = fold(" ".join(str(p.get(k) or "") for k in ("title", "city", "address", "district", "source", "author")) + " " + index.nickname.get(p.get("city"), ""))
         if all(w in text for w in words):
             found.append(p)
     body = {"total": len(found), "posts": [_post(p, index) for p in found[:limit]]}

@@ -1,4 +1,4 @@
-"""taipei-food-mcp：讓個人 agent 查台北、新北、基隆、桃園、新竹、苗栗、台中、彰化、南投、雲林、嘉義、台南、高雄、屏東、宜蘭、花蓮、台東的餐廳與食記（唯讀）。
+"""taipei-food-mcp：讓個人 agent 查台灣 22 個縣市（含澎湖、金門、馬祖）的餐廳與食記（唯讀）。
 
 stdio（預設，給 Claude Code / Claude Desktop 等由 agent 啟動的用法）：
     taipei-food-mcp
@@ -18,12 +18,12 @@ from pydantic import Field
 from . import __version__, core
 
 INSTRUCTIONS = (
-    "Read-only data on about 49,000 restaurants, cafes and eateries in seventeen areas of Taiwan: 台北市, 新北市, 基隆市, 桃園市, "
-    "新竹縣市 (city and county together), 苗栗縣, 台中市, 彰化縣, 南投縣, 雲林縣, 嘉義縣市 (city and county together), 台南市, 高雄市, 屏東縣, 宜蘭縣, 花蓮縣 and 台東縣; no other areas (not 澎湖, 金門 or 馬祖). The district argument also takes a whole area, "
+    "Read-only data on about 50,000 restaurants, cafes and eateries in all twenty areas of Taiwan: 台北市, 新北市, 基隆市, 桃園市, "
+    "新竹縣市 (city and county together), 苗栗縣, 台中市, 彰化縣, 南投縣, 雲林縣, 嘉義縣市 (city and county together), 台南市, 高雄市, 屏東縣, 宜蘭縣, 花蓮縣, 台東縣, 澎湖縣, 金門縣 and 連江縣 (馬祖). The district argument also takes a whole area, "
     "for example 台中市 or 宜蘭縣. Same-named districts carry the city: 台中大安區, 新竹東區, 基隆信義區, 嘉義東區; plain 大安區 is Taipei's. "
     "Shops come with links to the past year's reviews on PTT Food and Taiwanese food blogs. Data is in Traditional Chinese: "
     "query with Traditional Chinese words. Typical flow: search_restaurants, then get_restaurant for phone, hours "
-    "and review links. For open questions like where to eat in a district of any of these seventeen areas, start with recommend_restaurants (many rural districts have few or no picks); it ranks by MICHELIN award and number of reviewers, so present it as that, not as a rating. "
+    "and review links. For open questions like where to eat in a district of any of these twenty areas, start with recommend_restaurants (many rural districts have few or no picks); it ranks by MICHELIN award and number of reviewers, so present it as that, not as a rating. "
     "Many shops are missing from OpenStreetMap, so when a shop is not found try search_food_posts. "
     "When location_estimated is true the position comes from a neighbouring house number, so say the distance is approximate. "
     "Only post titles and facts are available, never the review text: do not describe what a review says beyond its "
@@ -69,7 +69,7 @@ def search_restaurants(
     michelin: Annotated[Literal["any", "star", "bib", "selected"] | None, Field(
         description="只要《臺灣米其林指南》收錄的店：any＝全部、star＝星級、bib＝必比登推介、selected＝入選（原餐盤）")] = None,
 ) -> dict[str, Any]:
-    """依店名、路名、行政區、菜系、每人費用、米其林或座標找台北、新北、基隆、桃園、新竹、苗栗、台中、彰化、南投、雲林、嘉義、台南、高雄、屏東、宜蘭、花蓮、台東的餐廳。沒給座標時，寫過的作者多的排前面。"""
+    """依店名、路名、行政區、菜系、每人費用、米其林或座標找台灣 22 個縣市（含澎湖、金門、馬祖）的餐廳。沒給座標時，寫過的作者多的排前面。"""
     return _call(core.search_restaurants, query, district, cuisine, latitude, longitude,
                  radius_m, with_reviews_only, limit, price, michelin)
 
@@ -84,10 +84,10 @@ def get_restaurant(
 
 @server.tool(title="各區推薦", annotations=READ_ONLY)
 def recommend_restaurants(
-    district: Annotated[str | None, Field(description="台北市、新北市、基隆市、桃園市、新竹縣市、苗栗縣、台中市、彰化縣、南投縣、雲林縣、嘉義縣市、台南市、高雄市、屏東縣、宜蘭縣、花蓮縣或台東縣的行政區或鄉鎮市，例如「大安區」「竹北市」「台中西區」「礁溪鄉」；也可給整個縣市；不給時只回各區有幾家")] = None,
+    district: Annotated[str | None, Field(description="台北市、新北市、基隆市、桃園市、新竹縣市、苗栗縣、台中市、彰化縣、南投縣、雲林縣、嘉義縣市、台南市、高雄市、屏東縣、宜蘭縣、花蓮縣、台東縣、澎湖縣、金門縣或連江縣（馬祖）的行政區或鄉鎮市，例如「大安區」「竹北市」「台中西區」「礁溪鄉」；也可給整個縣市；不給時只回各區有幾家")] = None,
     limit: Annotated[int | None, Field(description="每區幾家；不給時單一行政區 10 家；一次查好幾區時總數最多 50 家，每區會自動減少", ge=1, le=10)] = None,
 ) -> dict[str, Any]:
-    """台北市、新北市、基隆市、桃園市、新竹縣市、苗栗縣、台中市、彰化縣、南投縣、雲林縣、嘉義縣市、台南市、高雄市、屏東縣、宜蘭縣、花蓮縣、台東縣各行政區推薦的餐廳（每區最多 10 家），依米其林獎項與近一年寫過的作者人數排序，附食記連結。就是全部十七個地區；有依據的店不足時會少列，no_picks 是沒有推薦的區。"""
+    """台北市、新北市、基隆市、桃園市、新竹縣市、苗栗縣、台中市、彰化縣、南投縣、雲林縣、嘉義縣市、台南市、高雄市、屏東縣、宜蘭縣、花蓮縣、台東縣、澎湖縣、金門縣、連江縣各行政區推薦的餐廳（每區最多 10 家），依米其林獎項與近一年寫過的作者人數排序，附食記連結。就是全部二十個地區；有依據的店不足時會少列，no_picks 是沒有推薦的區。"""
     return _call(core.recommend_restaurants, district, limit)
 
 
@@ -101,7 +101,7 @@ def search_food_posts(
     exclude_sponsored: Annotated[bool, Field(description="排除疑似業配")] = False,
     limit: Limit = 10,
 ) -> dict[str, Any]:
-    """找近一年台北、新北、基隆、桃園、新竹、苗栗、台中、彰化、南投、雲林、嘉義、台南、高雄、屏東、宜蘭、花蓮、台東的食記（標題、日期、店址、連結），新的在前。包含地圖上還沒收錄的店。"""
+    """找近一年台灣 22 個縣市（含澎湖、金門、馬祖）的食記（標題、日期、店址、連結），新的在前。包含地圖上還沒收錄的店。"""
     return _call(core.search_food_posts, query, district, source, since_days, exclude_sponsored, limit, price)
 
 
@@ -112,7 +112,7 @@ def list_options() -> dict[str, Any]:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(prog="taipei-food-mcp", description="台北、新北、基隆、桃園、新竹、苗栗、台中、彰化、南投、雲林、嘉義、台南、高雄、屏東、宜蘭、花蓮、台東餐廳與食記的 MCP 伺服器（唯讀）")
+    parser = argparse.ArgumentParser(prog="taipei-food-mcp", description="台灣 22 個縣市（含澎湖、金門、馬祖）餐廳與食記的 MCP 伺服器（唯讀）")
     parser.add_argument("--http", action="store_true", help="改用 Streamable HTTP，只聽 127.0.0.1")
     parser.add_argument("--port", type=int, default=8765, help="HTTP 連接埠（預設 8765）")
     parser.add_argument("--version", action="version", version=__version__)

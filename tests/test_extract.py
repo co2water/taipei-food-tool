@@ -188,6 +188,11 @@ class TestScope(unittest.TestCase):
             ("[食記] 八寶彬圓仔惠 台南中西 細棉刨冰配八寶料", "tainan", "中西區"),
             ("[食記] 台南市東區。章成麥芽餅", "tainan", "台南東區"),
             ("[食記] 台南永康 金門素食城", "tainan", "永康區"),
+            ("[食記] 澎湖.馬公 - 某某海產", "penghu", "馬公市"),
+            ("[食記] 金門金湖 某某牛肉麵", "kinmen", "金湖鎮"),
+            ("[食記] 小金門 某某餅店", "kinmen", "烈嶼鄉"),
+            ("[食記] 馬祖東引 某某豆花", "lienchiang", "東引鄉"),
+            ("[食記] 馬祖 南竿 某某食堂", "lienchiang", "南竿鄉"),
             ("[食記] 高雄.鼓山 - 丹丹漢堡", "kaohsiung", "鼓山區"),
             ("[食記] 左營 某某小館", "kaohsiung", "左營區"),
             ("[食記] 高雄縣鳳山市 某某小館", "kaohsiung", "鳳山區"),
@@ -211,6 +216,11 @@ class TestScope(unittest.TestCase):
             self.assertEqual(extract.classify_scope(title), scope, title)
         self.assertIsNone(top("[食記] 台中太平洋百貨 某某小館", source="ptt")["district"])
         self.assertEqual(top("[食記] 桃園縣中壢市 某某小館", source="ptt")["district"], "中壢區")
+
+    def test_island_names_elsewhere(self):
+        for title, scope in (("[食記] 馬祖麵店 某某分店", "unknown"), ("[食記] 台北大安 馬祖麵館", "taipei"), ("[食記] 金門快炒 某某店", "unknown"), ("[食記] 台北 金門街某某小館", "taipei"),
+                             ("[食記] 澎湖活海鮮 某某店", "unknown"), ("【馬祖新村】某某小館", "unknown"), ("[食記] 馬祖 某某小館", "lienchiang"), ("[食記] 金門 某某小館", "kinmen")):
+            self.assertEqual(extract.classify_scope(title), scope, title)
 
     def test_southern_dishes_and_names_elsewhere(self):
         for title, scope in (("【國父紀念館美食】頂鮮台南擔仔麵 大巨蛋店", "unknown"), ("【三重美食】台南林無刺虱目魚", "new_taipei"),
@@ -270,9 +280,8 @@ class TestScope(unittest.TestCase):
 
     def test_outside(self):
         for title in (
-            "[食記] 金門 某店",
             "[食記] 曼谷 鐵道旁咖啡店-JACK Rails Slow Bar",
-            "[食記] 澎湖.馬公 - 某某海產",
+            "[食記] 沖繩 某店",
             "[食記] 國泰航空CX443 TPE台北-HKG香港 A321neo",
         ):
             self.assertEqual(extract.classify_scope(title), "outside", title)

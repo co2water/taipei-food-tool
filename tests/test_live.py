@@ -11,7 +11,7 @@ from pathlib import Path
 
 from pipeline import build as build_module
 from pipeline import extract, geo, live, matching, merge, scoring, tidy
-from pipeline.collectors import osm, ptt
+from pipeline.collectors import blogs, osm, ptt
 
 ROOT = Path(__file__).resolve().parent.parent
 TODAY = date(2026, 12, 15)
@@ -56,7 +56,10 @@ class TestDistricts(unittest.TestCase):
         self.assertEqual(locator.locate(23.7118, 120.5410), "斗六市")   # 斗六車站
         self.assertEqual(locator.locate(22.7937, 121.1230), "台東市")   # 台東車站
         self.assertEqual(locator.locate(22.0480, 121.5480), "蘭嶼鄉")
-        self.assertIsNone(locator.locate(23.5650, 119.5660))            # 澎湖馬公
+        self.assertEqual(locator.locate(23.5650, 119.5660), "馬公市")
+        self.assertEqual(locator.locate(24.4330, 118.3170), "金城鎮")
+        self.assertEqual(locator.locate(26.1500, 119.9270), "南竿鄉")
+        self.assertIsNone(locator.locate(24.4800, 118.0900))            # 廈門
         self.assertEqual(locator.locate(22.9971, 120.2025), "中西區")   # 赤崁樓
         self.assertEqual(locator.locate(22.9971, 120.2126), "台南東區")  # 台南車站東側
         self.assertEqual(locator.locate(22.6874, 120.3075), "左營區")   # 左營高鐵站
@@ -169,7 +172,8 @@ class TestOsmCache(unittest.TestCase):
             pois, day = live.collect_osm_all(tmp, today=TODAY, fetch=fetch)
             self.assertEqual({p["name"] for p in pois}, {"臺北市", "新北市", "桃園市", "新竹市", "新竹縣", "臺中市", "臺南市", "高雄市", "宜蘭縣", "花蓮縣",
                                                          "基隆市", "苗栗縣", "南投縣", "屏東縣",
-                                                         "彰化縣", "雲林縣", "嘉義市", "嘉義縣", "臺東縣"})
+                                                         "彰化縣", "雲林縣", "嘉義市", "嘉義縣", "臺東縣",
+                                                         "澎湖縣", "金門縣", "連江縣"})
             self.assertEqual(day, TODAY.isoformat())
 
     def test_cut_off_response_keeps_old_data(self):
@@ -325,6 +329,18 @@ class TestLocalBlogs(unittest.TestCase):
     def test_missing_file_falls_back_to_fetching(self):
         with tempfile.TemporaryDirectory() as tmp:
             self.assertEqual(self.collect(tmp, shared=Path(tmp) / "none.json")[0], ["far.example", "near.example"])
+
+    def test_republished_posts_leave_the_cache(self):
+        """開始檢查重新上架的站，整年重抓時連快取裡的舊文一起拿掉；平常只補抓新文章時不動快取。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            config = Path(tmp) / "config.json"
+            config.write_text(json.dumps({"blogs": [{"name": "近", "host": "near.example", "republishes": True}]}), encoding="utf-8")
+            def run(facts):
+                Path(tmp, "blogs.json").write_text(json.dumps({"near.example": {"fetched_at": "2026-12-22", "facts": facts, "posts": [
+                    {"title": "a", "url": "https://near.example/old", "date": "2026-09-05", "scope": "tainan"}]}}), encoding="utf-8")
+                return [p["url"] for p in live.collect_blogs(tmp, date(2026, 12, 24), config, lambda *_: [])[0]]
+            self.assertEqual(run(1), [])
+            self.assertEqual(run(blogs.FACTS_VERSION), ["https://near.example/old"])
 
     def test_pick(self):
         with tempfile.TemporaryDirectory() as tmp:

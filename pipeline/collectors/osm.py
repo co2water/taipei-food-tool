@@ -8,6 +8,7 @@ from __future__ import annotations
 import gzip
 import http.client
 import json
+import re
 import time
 import urllib.error
 import urllib.parse
@@ -20,6 +21,7 @@ USER_AGENT = "taipei-food-tool/0.1 (+https://github.com/co2water/taipei-food-too
 
 # 台北市大致範圍 (south, west, north, east)
 TAIPEI_BBOX = (24.96, 121.45, 25.21, 121.67)
+CLOSED_RE = re.compile("停業|歇業")  # 店名註明「(已停業)」
 FOOD_AMENITIES = ("restaurant", "cafe", "fast_food", "food_court", "bar", "pub")
 
 
@@ -75,7 +77,7 @@ def parse_overpass_response(payload):
     for element in payload.get("elements", []):
         tags = element.get("tags", {}) or {}
         name = tags.get("name:zh-TW") or tags.get("name") or tags.get("name:zh")
-        if not name:
+        if not name or CLOSED_RE.search(name):
             continue
         lat = element.get("lat")
         lng = element.get("lon")
