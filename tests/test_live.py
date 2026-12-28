@@ -344,6 +344,19 @@ class TestLocalBlogs(unittest.TestCase):
             self.assertEqual(run(blogs.FACTS_VERSION), ["https://near.example/old"])
             self.assertEqual(asked, [{"at_least": -5}, {}])
 
+    def test_refetch_date_reloads_the_year_once(self):
+        """分類有增減的站：快取不比 refetch 新就整年重抓，抓過之後照常只補最近幾天。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            config = Path(tmp) / "config.json"
+            config.write_text(json.dumps({"blogs": [{"name": "近", "host": "near.example", "type": "wordpress", "refetch": "2026-12-22"}]}), encoding="utf-8")
+            Path(tmp, "blogs.json").write_text(json.dumps({"near.example": {"fetched_at": "2026-12-22", "facts": blogs.FACTS_VERSION, "posts": []}}), encoding="utf-8")
+            asked = []
+            for _ in range(2):
+                live.collect_blogs(tmp, date(2026, 12, 24), config, lambda _blog, since, **limit: asked.append((since, bool(limit))) or [])
+            self.assertEqual([full for _since, full in asked], [True, False])
+            self.assertLess(asked[0][0], "2026-01-01")
+            self.assertGreater(asked[1][0], "2026-12-01")
+
     def test_short_full_refetch_keeps_the_cache(self):
         """整年重抓卻少了兩成以上：沿用快取，也不記成新版，明天再試。"""
         with tempfile.TemporaryDirectory() as tmp:

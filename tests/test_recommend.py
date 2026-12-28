@@ -99,9 +99,14 @@ class TestPostsWithoutShop(unittest.TestCase):
             self.assertEqual(names(posts=posts), [], word)
 
     def test_places_are_not_names(self):
-        for place in ("士林夜市", "公館水源市場", "JR東日本大飯店", "大立A館"):
+        for place in ("士林夜市", "公館水源市場", "JR東日本大飯店", "大立A館", "頭份旗艦店", "朝天宮旁"):
             posts = [post(1, f"{place}｜阿嬤蚵仔煎", **self.AT), post(2, f"{place}｜小李滷味", **self.AT)]
             self.assertEqual(names(posts=posts), [], place)
+
+    def test_preorders_and_snacks_are_not_meals(self):
+        for title in ("全國麗園｜2027年菜預購", "億兆食品｜肉鬆沙琪瑪", "粳粽林｜古早味粳粽冰", "魔獸無菸撞球運動館"):
+            self.assertEqual(names(posts=[post(1, title, **self.AT), post(2, title, **self.AT)]), [], title)
+        self.assertEqual(names(posts=[post(1, "全國麗園｜桌菜", **self.AT), post(2, "全國麗園 台菜", **self.AT)]), ["全國麗園"])
 
     def test_joins_shop_on_map(self):
         posts = [post(1, "小品雅廚｜江浙菜", **self.AT), post(2, "小品雅廚 必點", **self.AT)]
@@ -159,6 +164,9 @@ class TestPostsWithoutShop(unittest.TestCase):
         posts = [post(1, "新村牧場燒肉 開幕", address="台北市大安區甲路1號"), post(2, "新村牧場燒肉 菜單", address="台北市大安區甲路1號")]
         self.assertEqual(names(posts=posts), ["新村牧場燒肉"])
         self.assertEqual(names(posts=posts, listed=[{"name": "新村牧場燒肉", "closed": True}]), [])
+        on_map = [shop(1, "花間集", [post(1, "花間集｜義式料理")])]  # 地圖上的店也一樣
+        self.assertEqual(names(on_map), ["花間集"])
+        self.assertEqual(names(on_map, listed=[{"name": "花間集", "id": "node-1", "closed": True}]), [])
 
     def test_listed_kind_overrides_map_cuisine(self):
         cafe = dict(shop(1, "瑪莎園", [post(1, "瑪莎園景觀餐廳")]), cuisine=["咖啡"])
@@ -280,11 +288,11 @@ class TestListedFile(unittest.TestCase):
                                                  "南澳鄉", "富里鄉", "秀林鄉", "萬榮鄉", "卓溪鄉", "麟洛鄉", "九如鄉", "鹽埔鄉",
                                                  "高樹鄉", "新埤鄉", "崁頂鄉", "南州鄉", "佳冬鄉", "滿州鄉", "瑪家鄉", "泰武鄉",
                                                  "來義鄉", "春日鄉", "獅子鄉", "牡丹鄉",
-                                                 "暖暖區", "卓蘭鎮", "西湖鄉", "泰安鄉", "伸港鄉", "線西鄉", "福興鄉", "埔心鄉",
-                                                 "埔鹽鄉", "大城鄉", "芳苑鄉", "竹塘鄉", "社頭鄉", "二水鄉", "埤頭鄉", "溪州鄉",
+                                                 "暖暖區", "卓蘭鎮", "西湖鄉", "泰安鄉", "伸港鄉", "線西鄉",
+                                                 "埔鹽鄉", "大城鄉", "竹塘鄉", "二水鄉", "溪州鄉",
                                                  "集集鎮", "中寮鄉", "信義鄉",
-                                                 "林內鄉", "大埤鄉", "莿桐鄉", "褒忠鄉", "二崙鄉", "崙背鄉", "麥寮鄉", "台西鄉",
-                                                 "東勢鄉", "元長鄉", "四湖鄉", "口湖鄉", "水林鄉", "布袋鎮", "溪口鄉", "六腳鄉",
+                                                 "林內鄉", "大埤鄉", "莿桐鄉", "褒忠鄉", "二崙鄉", "崙背鄉", "台西鄉",
+                                                 "東勢鄉", "元長鄉", "水林鄉", "布袋鎮", "溪口鄉", "六腳鄉",
                                                  "義竹鄉", "鹿草鄉", "大埔鄉", "關山鎮", "太麻里鄉", "綠島鄉", "海端鄉", "金峰鄉",
                                                  "蘭嶼鄉",
                                                  "白沙鄉", "望安鄉", "七美鄉", "金湖鎮", "金沙鎮", "金寧鄉", "烈嶼鄉", "烏坵鄉", "莒光鄉"})  # 還沒有要核對的店名

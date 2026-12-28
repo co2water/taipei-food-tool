@@ -170,7 +170,8 @@ def collect_blogs(cache_dir, today=None, config=BLOGS_PATH, fetch=blogs.fetch_po
                 if post["scope"] != "taipei" and classify_scope(post["title"]) == "new_taipei":
                     post["scope"] = "new_taipei"
         since = oldest
-        if old["fetched_at"] and old.get("facts") == blogs.FACTS_VERSION:
+        # refetch：分類有增加的那一天。快取不比它新，就整年重抓一次，否則新分類只會有最近幾天的文章
+        if old["fetched_at"] and old.get("facts") == blogs.FACTS_VERSION and old["fetched_at"] > blog.get("refetch", ""):
             last = date.fromisoformat(old["fetched_at"]) - timedelta(days=BLOG_OVERLAP_DAYS)
             since = max(oldest, last.isoformat())
         posts, fetched_at, facts = {p["url"]: p for p in old["posts"]}, old["fetched_at"], old.get("facts")

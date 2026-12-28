@@ -1,6 +1,6 @@
 {
   "meta": {
-    "description": "部落格來源。type=wordpress 用網站公開的 REST API（一次 100 篇，請求最少），category 可列多個分類；type=rss 用 RSS。改日期重新上架的舊文不收（判斷方式見 pipeline/collectors/blogs.py）。只公開標題、連結、日期與店家事實（店名、地址），不存內文。",
+    "description": "部落格來源。type=wordpress 用網站公開的 REST API（一次 100 篇，請求最少），category 可列多個分類，增加時把 refetch 填成當天日期，會整年重抓一次（移除分類時不要填：抓到的比快取少兩成以上會當成失敗）；type=rss 用 RSS。改日期重新上架的舊文不收（判斷方式見 pipeline/collectors/blogs.py）。只公開標題、連結、日期與店家事實（店名、地址），不存內文。",
     "reviewed_at": "2026-12-28",
     "rule": "加入前確認：robots.txt 對一般程式允許該路徑、站方沒有聲明禁止使用、沒有用防護機制擋下。站方要求移除時刪掉該筆即可。",
     "rejected": {
@@ -25,14 +25,22 @@
       "ourshotel.com": "robots.txt 回 403",
       "www.zztaitung.com": "回 403",
       "niny.tw": "站方聲明不接受圖文授權",
-      "kimiyo.tw": "對程式存取回阻擋頁"
+      "kimiyo.tw": "對程式存取回阻擋頁",
+      "qqblog.tw": "內文不寫門牌，地址只放地圖連結",
+      "baofamily.tw": "內文不寫門牌",
+      "cmeyy.tw": "以景點為主，內文不寫門牌",
+      "bo2popo.com": "以賞花、景點為主",
+      "gofunit.com": "以景點、住宿懶人包為主",
+      "upssmile.com": "地區分類以景點為主，近一年食記很少",
+      "mnya.tw": "以連鎖店、超商商品為主",
+      "3qo.tw": "近一年只有一篇食記，其餘是改日期的舊文"
     }
   },
   "blogs": [
     {"name": "愛吃鬼芸芸", "host": "anise.tw", "type": "wordpress", "category": [7578, 29, 38, 15, 48, 14, 44, 68, 88, 83], "sponsored_categories": [4, 87]},
     {"name": "周花花，甲飽沒", "host": "tenjo.tw", "type": "wordpress", "category": [37, 22, 8999, 30, 7214, 9002, 38, 43, 16861, 14760, 16651, 26076, 15555, 20817, 21198, 9374]},
     {"name": "Nash，神之領域", "host": "nash.tw", "type": "wordpress"},
-    {"name": "領隊Sky", "host": "taiwantour.net", "type": "wordpress", "category": [7, 59212, 53299, 51628, 9661, 5690, 59249, 51888, 59810, 49481, 69022, 54596, 58980, 58851, 48640, 49306, 49670, 7384, 57368, 71748]},
+    {"name": "領隊Sky", "host": "taiwantour.net", "type": "wordpress", "category": [7, 59212, 53299, 51628, 9661, 5690, 59249, 51888, 59810, 49481, 69022, 54596, 58980, 58851, 48640, 49306, 49670, 7384, 57368, 71748, 13], "refetch": "2026-12-28"},
     {"name": "viviyu小世界", "host": "viviyu.com", "type": "wordpress", "category": [15, 8117, 8, 33, 38, 36, 32, 7774, 7766, 7768, 7765, 7772, 7770, 7767, 50]},
     {"name": "跳躍的宅男", "host": "jumpman.tw", "type": "rss", "feed": ["https://jumpman.tw/tag/台北美食/feed/", "https://jumpman.tw/tag/新北市美食/feed/"]},
     {"name": "Darren蘋果樹旅遊玩樂誌", "host": "appletrees.tw", "type": "wordpress", "category": [16345, 16470, 16472, 16484, 16485, 16489, 16488, 16481, 16273, 16471, 16486, 16494, 16480, 16483, 16482, 16487, 16493, 16492, 16490, 16491]},
@@ -64,10 +72,21 @@
     {"name": "涼子是也", "host": "lyes.tw", "type": "wordpress", "category": [72, 18, 8, 69, 35, 61, 56, 13, 77, 65]},
     {"name": "菓子の幸福週記", "host": "sweetday.tw", "type": "wordpress", "category": [264, 250, 240, 229, 242, 232, 234]},
     {"name": "兔兒毛毛姊妹花", "host": "twobunnytravel.tw", "type": "wordpress", "category": [7287, 7872, 7012, 7993, 6982, 7388, 7334]},
-    {"name": "鯊魚大口咬", "host": "bigsharkgogogo.tw", "type": "wordpress", "category": [80, 11, 64, 3907]},
+    {"name": "鯊魚大口咬", "host": "bigsharkgogogo.tw", "type": "wordpress", "category": [80, 11, 64, 3907, 48, 74], "refetch": "2026-12-28"},
     {"name": "晴晴的美食地圖", "host": "cc2kitchen.com", "type": "wordpress", "category": [5]},
-    {"name": "愛吃愛玩的馬克斯", "host": "maxfoodfun.com", "type": "wordpress", "category": [166, 2, 7043, 4708]},
-    {"name": "Stancy Teacher 美味異想世界", "host": "stancylife.com", "type": "wordpress", "category": [58, 5776]},
-    {"name": "花洛米一起去玩耍", "host": "followmii.tw", "type": "wordpress", "category": [10, 4158]}
+    {"name": "愛吃愛玩的馬克斯", "host": "maxfoodfun.com", "type": "wordpress", "category": [166, 2, 7043, 4708, 744, 396], "refetch": "2026-12-28"},
+    {"name": "Stancy Teacher 美味異想世界", "host": "stancylife.com", "type": "wordpress", "category": [58, 5776, 5777, 5750], "refetch": "2026-12-28"},
+    {"name": "花洛米一起去玩耍", "host": "followmii.tw", "type": "wordpress", "category": [10, 4158]},
+    {"name": "果果愛Fruitlove", "host": "fruitlovelife.com", "type": "wordpress", "category": [41, 17, 14, 39, 2765, 2768, 2785, 2769]},
+    {"name": "傻蛋夫妻生活札記", "host": "sillycoupleblog.tw", "type": "wordpress", "category": [5, 6, 26]},
+    {"name": "小玉兒趴趴走", "host": "as660707.com", "type": "wordpress", "category": [11, 13, 7542, 7549, 7550, 7551, 7552, 7553, 7554, 7555, 7543, 7541, 7538, 7560, 7559, 7561, 7562, 7563, 7565, 7566, 7569]},
+    {"name": "螞蟻幫的櫥櫃", "host": "ants.tw", "type": "wordpress", "category": [88, 92, 16, 91], "sponsored_categories": [4042]},
+    {"name": "愛伊特的分享樂園", "host": "ieatcandy.tw", "type": "wordpress", "category": [13, 12, 25, 4412], "sponsored_categories": [2924]},
+    {"name": "Nana愛旅行札記", "host": "nanai.tw", "type": "wordpress", "category": [77, 79, 76, 31], "sponsored_categories": [16]},
+    {"name": "薏仁一個人", "host": "shihyilin.tw", "type": "wordpress", "category": [21, 33, 6, 44, 76, 32, 92, 73, 38, 39, 11, 30, 78, 96, 71, 50, 72, 57, 10, 63]},
+    {"name": "大手牽小手。玩樂趣", "host": "letsplay.tw", "type": "wordpress", "category": [45, 48, 49, 50]},
+    {"name": "布雷克的出走旅行視界", "host": "blake.com.tw", "type": "wordpress", "category": [3580, 5966, 14504, 6968]},
+    {"name": "大口老師的走跳學堂", "host": "bigmouthblog.tw", "type": "wordpress", "category": [19, 20, 22, 18]},
+    {"name": "黑皮的旅遊筆記", "host": "happytravel.tw", "type": "wordpress", "category": [1746, 600, 7, 38]}
   ]
 }
