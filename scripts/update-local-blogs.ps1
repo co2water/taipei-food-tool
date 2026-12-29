@@ -1,4 +1,4 @@
-# Collects the "collect": "local" blogs on this computer and uploads the facts
+# Collects the "collect": "local" and "both" blogs on this computer and uploads the facts
 # for the daily site build. Meant for Windows Task Scheduler.
 #   powershell -File scripts\update-local-blogs.ps1 -Repo OWNER/REPO [-Account LOGIN] [-Python PATH]
 param(

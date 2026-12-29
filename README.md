@@ -305,6 +305,7 @@ python3 -m pipeline.build --fetch-osm --fetch-ptt --rss-url <RSS> --summarize ol
   其中 14 個不接受雲端主機連線（標了 `"collect": "local"`），要在自己的電腦上執行
   `python -m pipeline.local_blogs --upload OWNER/REPO`，結果放在 `blog-facts` release 給每日更新讀取；
   Windows 可用工作排程器每月執行一次 `scripts/update-local-blogs.ps1`。
+  另有 3 個時常擋下雲端主機（標了 `"collect": "both"`）：每日更新照常去連，連不上時沿用快取和這份結果中較新的一份。
   內文只在記憶體裡找地址、電話、每人費用、是否業配，用完即丟。每次抓取前都重查 robots.txt，
   一旦不允許就停用該站並移除它的文章。
   有的站會把多年前的舊文改成今年的日期重新上架，這種舊文不算近一年的食記。WordPress 的文章編號照建立順序給，改日期不會變：編號比 14 個月前的文章還小、近 14 個月又沒有新照片（要占四分之一或 5 張以上）、內文也沒註明近期再訪的不收。照片的年月看檔名、上傳資料夾或 Flickr 編號，好幾篇共用的橫幅不算。抽查約 5% 的判斷有誤，兩種方向都有；部落客新寫一篇文章講以前的用餐，編號是新的，看不出來，也會收進來。新增來源的條件、看過但排除的站也寫在同一個檔案。

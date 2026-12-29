@@ -35,7 +35,7 @@ jobs:
           path: data/.cache
           key: collected-${{ github.run_id }}
           restore-keys: collected-
-      # 有幾個部落格不接受雲端主機連線，由 pipeline.local_blogs 在自己電腦上收集後放到 release；
+      # 有幾個部落格不接受或時常擋下雲端主機連線，由 pipeline.local_blogs 在自己電腦上收集後放到 release；
       # 下載失敗時沿用快取裡的上一版
       - name: Get blog data collected on a home computer
         continue-on-error: true

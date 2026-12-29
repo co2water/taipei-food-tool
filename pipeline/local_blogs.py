@@ -1,9 +1,9 @@
-"""在自己電腦上收集不接受雲端主機連線的部落格，產生給線上更新用的結果檔。
+"""在自己電腦上收集不接受（或時常擋下）雲端主機連線的部落格，產生給線上更新用的結果檔。
 
     python -m pipeline.local_blogs                      # 只收集
     python -m pipeline.local_blogs --upload OWNER/REPO  # 再用 gh 上傳到該 repo 的 blog-facts release
 
-只處理 data/blogs.json 裡標了 "collect": "local" 的站，規則和其他站完全相同：
+只處理 data/blogs.json 裡標了 "collect": "local" 或 "both" 的站，規則和其他站完全相同：
 先查 robots.txt、表明身分、間隔 2 秒、只留標題、連結與事實。網站若連一般連線也拒絕，就不收集。
 """
 from __future__ import annotations
@@ -21,7 +21,7 @@ OUTPUT_DIR = Path(__file__).resolve().parent.parent / "data" / ".cache" / "local
 
 
 def main(output_dir=OUTPUT_DIR, **options):
-    _posts, status = collect_blogs(output_dir, pick=lambda b: b.get("collect") == "local", **options)
+    _posts, status = collect_blogs(output_dir, pick=lambda b: b.get("collect") in ("local", "both"), **options)
     for source in status:
         print(f"{source['name']}：{source['posts']} 篇（{source['updated_at'] or '沒有資料'}）")
     return status

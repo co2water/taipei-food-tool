@@ -147,11 +147,18 @@ def collect_ptt_all(cache_dir, today=None, fetch=ptt.fetch_board_search, queries
     return sorted(posts.values(), key=lambda p: p["date"] or "", reverse=True), min(known, default=None)
 
 
+def _checked_at(entry):
+    """這份資料反映網站哪一天的狀況：抓到文章的日期，或 robots.txt 不允許的日期。"""
+    return entry.get("refused_at") or entry["fetched_at"] or ""
+
+
 def collect_blogs(cache_dir, today=None, config=BLOGS_PATH, fetch=blogs.fetch_posts, shared=None, pick=None):
     """回傳 (近一年文章, 各來源狀態)。某站失敗只影響該站，並沿用它的舊資料。
 
     shared：pipeline.local_blogs 在自己電腦上收集好的結果檔。標了 "collect": "local" 的站
-    不接受雲端主機連線，有這個檔時直接採用，不再去連。pick：只處理符合條件的站。
+    不接受雲端主機連線，有這個檔時直接採用，不再去連。標了 "both" 的站時好時壞：照常去連，
+    這個檔比快取新時拿它當底，連不上就用它。任一邊看到 robots.txt 不允許，就記下日期（refused_at），
+    比那天舊的資料不會再被拿來用。pick：只處理符合條件的站。
     """
     handed_over = _read(Path(shared)) if shared else None
     today = today or date.today()
@@ -162,8 +169,11 @@ def collect_blogs(cache_dir, today=None, config=BLOGS_PATH, fetch=blogs.fetch_po
     for blog in json.loads(Path(config).read_text(encoding="utf-8"))["blogs"]:
         if pick and not pick(blog):
             continue
-        local = (handed_over or {}).get(blog["host"]) if blog.get("collect") == "local" else None
+        handed = (handed_over or {}).get(blog["host"])
+        local = handed if blog.get("collect") == "local" else None
         old = local or cached.get(blog["host"]) or {"fetched_at": None, "posts": []}
+        if blog.get("collect") == "both" and handed and _checked_at(handed) > _checked_at(old):  # 同一天時用快取
+            old = handed
         for post in old["posts"]:  # 0.5 以前的快取欄位叫 taipei_scope，當時新北一律算範圍外
             if "taipei_scope" in post:
                 post["scope"] = post.pop("taipei_scope")
@@ -175,6 +185,7 @@ def collect_blogs(cache_dir, today=None, config=BLOGS_PATH, fetch=blogs.fetch_po
             last = date.fromisoformat(old["fetched_at"]) - timedelta(days=BLOG_OVERLAP_DAYS)
             since = max(oldest, last.isoformat())
         posts, fetched_at, facts = {p["url"]: p for p in old["posts"]}, old["fetched_at"], old.get("facts")
+        refused_at = old.get("refused_at")
         try:
             if local is None:
                 full = since == oldest and (blog.get("type") == "wordpress" or "old_id" in blog)
@@ -184,16 +195,18 @@ def collect_blogs(cache_dir, today=None, config=BLOGS_PATH, fetch=blogs.fetch_po
                 if full:  # 整年重抓：這次沒收的（重新上架的舊文、作者刪掉的），快取裡的也要拿掉
                     posts = {}
                 posts.update(fresh)
-                fetched_at, facts = today.isoformat(), blogs.FACTS_VERSION
+                fetched_at, facts, refused_at = today.isoformat(), blogs.FACTS_VERSION, None
         except blogs.RobotsDisallowed:
             print(f"{blog['host']} 的 robots.txt 已不允許抓取，停用並移除其文章", file=sys.stderr)
-            posts, fetched_at = {}, None
+            posts, fetched_at, refused_at = {}, None, today.isoformat()
         except (*FETCH_ERRORS, KeyError, TypeError, ET.ParseError) as err:
             print(f"{blog['host']} 抓取失敗（{type(err).__name__}: {str(err)[:80]}），"
                   f"沿用 {fetched_at or '空'} 的資料", file=sys.stderr)
         kept = sorted((p for p in posts.values() if p["date"] >= oldest),
                       key=lambda p: p["date"], reverse=True)
         collected[blog["host"]] = {"fetched_at": fetched_at, "facts": facts, "posts": kept}
+        if refused_at:
+            collected[blog["host"]]["refused_at"] = refused_at
         kept_all += blogs.drop_repeated_prices([dict(p) for p in kept])
         status.append({"name": blog["name"], "url": f"https://{blog['host']}/",
                        "updated_at": fetched_at,

@@ -10,7 +10,7 @@ from datetime import date
 from pathlib import Path
 
 from pipeline import build as build_module
-from pipeline import extract, geo, live, matching, merge, scoring, tidy
+from pipeline import extract, geo, live, local_blogs, matching, merge, scoring, tidy
 from pipeline.collectors import blogs, osm, ptt
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -325,6 +325,68 @@ class TestLocalBlogs(unittest.TestCase):
             self.assertEqual(asked, ["near.example"])
             self.assertEqual(urls, ["https://far.example/new", "https://near.example/1"])
             self.assertEqual(status[0]["updated_at"], "2026-12-22")
+
+    def test_both_keeps_trying_and_falls_back_to_the_newer_copy(self):
+        """時好時壞的站：照常去連；連不上時，用快取和自己電腦收集的結果裡較新的一份。"""
+        def run(handed, cached, works=False):
+            with tempfile.TemporaryDirectory() as tmp:
+                def copy(name, day):
+                    path = Path(tmp) / f"{name}.json"
+                    if day:
+                        path.write_text(json.dumps({"flaky.example": {"fetched_at": day, "facts": blogs.FACTS_VERSION, "posts": [
+                            {"title": name, "url": f"https://flaky.example/{name}", "date": "2026-12-01", "scope": "tainan"}]}}), encoding="utf-8")
+                    return path
+                shared = copy("handed", handed)
+                copy("blogs", cached)
+                config = Path(tmp) / "config.json"
+                config.write_text(json.dumps({"blogs": [{"name": "時好時壞", "host": "flaky.example", "collect": "both"}]}), encoding="utf-8")
+                asked = []
+
+                def fetch(_blog, since):
+                    asked.append(since)
+                    if not works:
+                        raise ValueError("REST API 回應不是 JSON")
+                    return [{"title": "n", "url": "https://flaky.example/fresh", "date": "2026-12-23", "scope": "tainan"}]
+                posts, status = live.collect_blogs(tmp, date(2026, 12, 24), config, fetch, shared=shared)
+                return asked, [p["url"].rsplit("/", 1)[1] for p in posts], status[0]["updated_at"]
+        self.assertEqual(run("2026-12-22", "2026-12-20"), (["2026-12-19"], ["handed"], "2026-12-22"))
+        self.assertEqual(run("2026-12-20", "2026-12-22"), (["2026-12-19"], ["blogs"], "2026-12-22"))
+        self.assertEqual(run("2026-12-22", "2026-12-22")[1], ["blogs"])  # 同一天時用快取
+        self.assertEqual(run("2026-12-22", None), (["2026-12-19"], ["handed"], "2026-12-22"))
+        self.assertEqual(run(None, "2026-12-22"), (["2026-12-19"], ["blogs"], "2026-12-22"))
+        self.assertEqual(run("2026-12-22", "2026-12-20", works=True), (["2026-12-19"], ["fresh", "handed"], "2026-12-24"))
+
+    def test_robots_refusal_outranks_older_copies(self):
+        """任一邊看到 robots.txt 不允許後，就算另一邊連不上，也不能再用更早收集的文章。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            config, shared, cache = (Path(tmp) / name for name in ("config.json", "shared.json", "blogs.json"))
+            config.write_text(json.dumps({"blogs": [{"name": "時好時壞", "host": "flaky.example", "collect": "both"}]}), encoding="utf-8")
+
+            def copy(day):
+                return json.dumps({"flaky.example": {"fetched_at": day, "facts": blogs.FACTS_VERSION, "posts": [
+                    {"title": "t", "url": "https://flaky.example/1", "date": "2026-12-01", "scope": "tainan"}]}})
+
+            def build(day, result):
+                fetch = unittest.mock.Mock(side_effect=[result])
+                return len(live.collect_blogs(tmp, date(2026, 12, day), config, fetch, shared=shared)[0])
+            refused, blocked = blogs.RobotsDisallowed("flaky.example"), ValueError("REST API 回應不是 JSON")
+            # 每日更新看到不允許
+            shared.write_text(copy("2026-12-20"), encoding="utf-8")
+            cache.write_text(copy("2026-12-22"), encoding="utf-8")
+            self.assertEqual([build(23, refused), build(24, blocked), build(25, blocked)], [0, 0, 0])
+            shared.write_text(copy("2026-12-26"), encoding="utf-8")  # 之後又允許，自己的電腦收集到了
+            self.assertEqual(build(27, blocked), 1)
+            # 自己的電腦看到不允許
+            shared.write_text(json.dumps({"flaky.example": {"fetched_at": None, "refused_at": "2026-12-28", "posts": []}}), encoding="utf-8")
+            self.assertEqual([build(28, blocked), build(29, blocked)], [0, 0])
+            self.assertEqual(build(30, []), 0)
+            self.assertNotIn("refused_at", json.loads(cache.read_text(encoding="utf-8"))["flaky.example"])
+
+    def test_local_run_collects_both_kinds(self):
+        with unittest.mock.patch.object(local_blogs, "collect_blogs", return_value=([], [])) as collect:
+            local_blogs.main("unused")
+        pick = collect.call_args.kwargs["pick"]
+        self.assertEqual([bool(pick(b)) for b in ({"collect": "local"}, {"collect": "both"}, {})], [True, True, False])
 
     def test_missing_file_falls_back_to_fetching(self):
         with tempfile.TemporaryDirectory() as tmp:

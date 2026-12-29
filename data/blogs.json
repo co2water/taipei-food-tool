@@ -1,6 +1,6 @@
 {
   "meta": {
-    "description": "部落格來源。type=wordpress 用網站公開的 REST API（一次 100 篇，請求最少），category 可列多個分類，增加時把 refetch 填成當天日期，會整年重抓一次（移除分類時不要填：抓到的比快取少兩成以上會當成失敗）；type=rss 用 RSS；old_id 是 2025-10-30 的文章編號，比它小的是改日期的舊文，內文沒有新照片就不收（編號不會自動往後移，每年要更新一次）。改日期重新上架的舊文不收（判斷方式見 pipeline/collectors/blogs.py）。只公開標題、連結、日期與店家事實（店名、地址），不存內文。",
+    "description": "部落格來源。type=wordpress 用網站公開的 REST API（一次 100 篇，請求最少），category 可列多個分類，增加時把 refetch 填成當天日期，會整年重抓一次（移除分類時不要填：抓到的比快取少兩成以上會當成失敗）；type=rss 用 RSS；old_id 是 2025-10-30 的文章編號，比它小的是改日期的舊文，內文沒有新照片就不收（編號不會自動往後移，每年要更新一次）。改日期重新上架的舊文不收（判斷方式見 pipeline/collectors/blogs.py）。collect=local 只由自己的電腦收集（不接受雲端主機連線）；collect=both 每日更新照常去連，自己的電腦每月另外收集一次備用（時常擋下雲端主機）。只公開標題、連結、日期與店家事實（店名、地址），不存內文。",
     "reviewed_at": "2026-12-29",
     "rule": "加入前確認：robots.txt 對一般程式允許該路徑、站方沒有聲明禁止使用、沒有用防護機制擋下。站方要求移除時刪掉該筆即可。",
     "rejected": {
@@ -57,7 +57,7 @@
     {"name": "愛伯特", "host": "albertblog.tw", "type": "wordpress", "category": [1213, 14, 570, 18, 1216, 279, 16072, 1122, 2673], "sponsored_categories": [343, 11]},
     {"name": "瑋瑋＊美食萬歲", "host": "vivawei.tw", "type": "wordpress", "category": [2, 6, 4, 18, 30, 5, 7, 23, 3]},
     {"name": "布萊恩:觀景窗看世界", "host": "brianviews.com", "type": "wordpress", "category": [44, 5864, 29, 55, 46, 50, 32, 64, 65, 70, 58]},
-    {"name": "勞鼠探世界", "host": "linnote.com", "type": "wordpress", "category": [227, 229, 228, 231, 230, 263, 226, 244, 473, 279]},
+    {"name": "勞鼠探世界", "host": "linnote.com", "type": "wordpress", "collect": "both", "category": [227, 229, 228, 231, 230, 263, 226, 244, 473, 279]},
     {"name": "欣晴。美食旅遊生活分享", "host": "suni.tw", "type": "wordpress", "category": [7, 13729]},
     {"name": "飛天璇的口袋", "host": "flyblog.cc", "type": "wordpress", "category": [11774, 4, 129, 18, 18735, 64, 60, 119, 43, 66, 16830, 23377, 16518, 38, 63, 16959, 76, 11869]},
     {"name": "瑪莉食報", "host": "marifoodie.com", "type": "wordpress", "collect": "local", "category": [39, 1180, 4456, 2421]},
@@ -70,10 +70,10 @@
     {"name": "皮老闆的美食地圖", "host": "pboss.tw", "type": "wordpress", "collect": "local", "category": [71, 23, 50, 32, 68, 2160, 44, 53]},
     {"name": "捲捲和土豆拿鐵", "host": "nigi33.tw", "type": "wordpress", "collect": "local", "category": [88, 89, 67, 348, 9, 52, 41]},
     {"name": "跟著尼力吃喝玩樂＆親子生活", "host": "nellydyu.tw", "type": "wordpress", "collect": "local", "category": [2, 6, 7119], "sponsored_categories": [24]},
-    {"name": "Mandy's 美食筆記", "host": "mandynotes.tw", "type": "wordpress", "category": [4, 2618, 2084, 1074, 127, 420]},
+    {"name": "Mandy's 美食筆記", "host": "mandynotes.tw", "type": "wordpress", "collect": "both", "category": [4, 2618, 2084, 1074, 127, 420]},
     {"name": "美食好芃友（芃芃）", "host": "angelala.tw", "type": "wordpress", "category": [2, 3, 4, 6, 7, 8, 10, 11, 12, 13, 15, 16, 17, 18, 22, 8125]},
     {"name": "Jeremy以食為天", "host": "jeremyfoodie.tw", "type": "wordpress", "category": [75, 77, 47, 59, 55, 58, 69]},
-    {"name": "Mys旅人誌", "host": "sekainomys.com", "type": "wordpress", "category": [4, 233, 612, 234, 1041, 1203, 1023, 1185]},
+    {"name": "Mys旅人誌", "host": "sekainomys.com", "type": "wordpress", "collect": "both", "category": [4, 233, 612, 234, 1041, 1203, 1023, 1185]},
     {"name": "捲捲頭 ♡ 品味生活", "host": "curly.com.tw", "type": "wordpress", "category": [22, 56, 17, 11, 87, 70, 52, 79, 84, 76, 88, 9719]},
     {"name": "滿分的旅遊札記", "host": "fullfenblog.tw", "type": "wordpress", "category": [119, 118, 108, 110, 116, 103, 17108, 111, 113, 112, 117, 8324, 9268], "sponsored_categories": [52]},
     {"name": "Tiss玩味食尚", "host": "tisshuang.com", "type": "wordpress", "collect": "local", "category": [47, 57, 74, 65, 60, 9299, 5525, 14294, 9300, 11534, 12261]},
