@@ -114,10 +114,12 @@ class TestDoors(unittest.TestCase):
     def test_refresh_keeps_real_doors(self):
         """只放一部分檔案重新整理時，推估的位置不能蓋掉已有的真正門牌。"""
         with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp, "doors.json")
+            path, site = Path(tmp, "doors.json"), Path(tmp, "site", "data")
+            site.mkdir(parents=True)
+            site.joinpath("restaurants.json").write_text(json.dumps(payload([])), encoding="utf-8")
             path.write_text(json.dumps({"meta": {}, "points": {D: {"甲路||||8": [25.0, 121.5], "甲路||||9": [25.0, 121.5, 1]}}}), encoding="utf-8")
             found = {D: {"甲路||||8": [25.1, 121.6, 1], "甲路||||9": [25.1, 121.6, 1], "甲路||||10": [25.1, 121.6]}}
-            with mock.patch.object(doors, "PATH", path), mock.patch.object(doors, "load", lambda: json.loads(path.read_text(encoding="utf-8"))), \
+            with mock.patch.object(doors, "ROOT", Path(tmp)), mock.patch.object(doors, "PATH", path), mock.patch.object(doors, "load", lambda: json.loads(path.read_text(encoding="utf-8"))), \
                     mock.patch.object(doors, "collect", return_value=found):
                 doors.main([tmp])
             points = json.loads(path.read_text(encoding="utf-8"))["points"][D]
