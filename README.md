@@ -228,7 +228,7 @@ python3 -m pipeline.build --fetch-osm --fetch-ptt --rss-url <RSS> --summarize ol
 
 ## 各區推薦
 
-推薦頁有地圖，選了行政區時標出推薦的順序。OSM 沒收錄的店用食記寫的地址查門牌座標，補成地圖上的店（`pipeline/places.py`，id 是 `place-` 開頭）；查不到地址或門牌的只列在清單。2026-12-29 時 1,391 家裡有 1,132 家在地圖上，宜蘭縣最少（72 家中 15 家），因為沒有公開的門牌座標。
+推薦頁有地圖，選了行政區時標出推薦的順序。OSM 沒收錄的店用食記寫的地址查門牌座標，補成地圖上的店（`pipeline/places.py`，id 是 `place-` 開頭）；查不到地址或門牌的只列在清單。2026-12-29 時 1,390 家裡有 1,132 家在地圖上，宜蘭縣最少（72 家中 15 家），因為沒有公開的門牌座標。
 
 - 門牌座標在 `data/doors.json`，只存食記與店名對照寫到的地址。每天的建置只讀這個檔，不連外查詢；新食記的地址要等重新整理才會有座標：把門牌資料放進一個資料夾，執行 `python -m pipeline.doors 資料夾`（檔名規則見該檔開頭）。
 - 「18 之 1 號」和「18 號」分開查，鄉下可能差好幾百公尺。查不到時，用同號的其他「之幾」，或同一側相差 10 號以內最近的門牌推估，而且同一側相差 20 號以內的其他門牌都要在 150 公尺內。拿五個縣市的真實門牌檢驗，誤差中位數約 5 公尺，超過 150 公尺的不到 2%；頁面與 MCP 都會註明是推估。
@@ -263,7 +263,7 @@ python3 -m pipeline.build --fetch-osm --fetch-ptt --rss-url <RSS> --summarize ol
 | 屏東縣 | 65 家 | 20 / 33 | 2 | 94% |
 | 宜蘭縣 | 72 家 | 11 / 12 | 5 | 75% |
 | 花蓮縣 | 46 家 | 9 / 13 | 3 | 61% |
-| 台東縣 | 37 家 | 10 / 16 | 1 | 81% |
+| 台東縣 | 36 家 | 9 / 16 | 1 | 81% |
 | 澎湖縣 | 7 家 | 3 / 6 | 0 | 100% |
 | 金門縣 | 1 家 | 1 / 6 | 0 | 100% |
 | 連江縣 | 10 家 | 3 / 4 | 0 | 100% |
@@ -300,7 +300,7 @@ python3 -m pipeline.build --fetch-osm --fetch-ptt --rss-url <RSS> --summarize ol
 - **快取**放在 `data/.cache/`，不進 repo；GitHub Actions 用 actions/cache 保存。
 - **自己策展的店**寫在 `data/curated.json`，欄位會優先於 OSM；`community_score`（0–1）計入評分。
 - **部落格**：來源在 `data/blogs.json`，目前 61 個。替既有來源加分類時，要同時寫 `"refetch": "日期"`，下次建置才會把整年重抓一次。第一次回溯一年（共約一百個請求），之後只抓新文章。
-  其中 13 個不接受雲端主機連線（標了 `"collect": "local"`），要在自己的電腦上執行
+  其中 14 個不接受雲端主機連線（標了 `"collect": "local"`），要在自己的電腦上執行
   `python -m pipeline.local_blogs --upload OWNER/REPO`，結果放在 `blog-facts` release 給每日更新讀取；
   Windows 可用工作排程器每月執行一次 `scripts/update-local-blogs.ps1`。
   內文只在記憶體裡找地址、電話、每人費用、是否業配，用完即丟。每次抓取前都重查 robots.txt，

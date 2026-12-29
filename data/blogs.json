@@ -98,7 +98,7 @@
     {"name": "大口老師的走跳學堂", "host": "bigmouthblog.tw", "type": "wordpress", "category": [19, 20, 22, 18, 16, 25], "refetch": "2026-12-29"},
     {"name": "黑皮的旅遊筆記", "host": "happytravel.tw", "type": "wordpress", "collect": "local", "category": [1746, 600, 7, 38, 156, 1525, 2341, 4346, 47, 50], "refetch": "2026-12-29"},
     {"name": "潔妮食旅生活", "host": "janice.life", "type": "wordpress", "category": [23, 25, 12]},
-    {"name": "跟著凱南瘋旅遊", "host": "kenantravel.tw", "type": "wordpress", "category": [3, 2247], "sponsored_categories": [81, 83]},
+    {"name": "跟著凱南瘋旅遊", "host": "kenantravel.tw", "type": "wordpress", "collect": "local", "category": [3, 2247], "sponsored_categories": [81, 83]},
     {"name": "高雄攻略", "host": "khguide.com", "type": "wordpress", "category": [192, 241, 1193], "sponsored_categories": [2143]},
     {"name": "薇樂莉 旅行.生活.攝影", "host": "valerieblog.tw", "type": "wordpress", "category": [125, 101, 113, 123, 76, 98]},
     {"name": "妞妞幸福花園", "host": "niuniublog.tw", "type": "wordpress", "category": [32, 16, 5815, 8470, 27]},
