@@ -1,22 +1,25 @@
 """門牌座標：地圖（OSM）沒收錄的店，用食記寫的地址查出位置。
 
 data/doors.json 只存食記與店名對照寫到的門牌，來源是縣市政府公開的門牌坐標資料，
-沒有公開或下載不到的縣市用 OSM 的門牌點，兩者都缺的宜蘭縣用觀光署旅館民宿的地址與座標推估。
+沒有公開或下載不到的縣市用 OSM 的門牌點，兩者都缺的宜蘭縣用警政署交通事故資料（「某路 42 號前」和座標）
+與觀光署旅館民宿的地址與座標推估。
 重新整理時先把各縣市的檔案下載到一個資料夾：
 
     python -m pipeline.doors 資料夾
 
-檔名開頭是 cities.py 的城市代碼（taipei.csv、tainan-1.csv、keelung.osm.json、yilan-hotel.tour.json）。
+檔名開頭是 cities.py 的城市代碼（taipei.csv、tainan-1.csv、keelung.osm.json、yilan-hotel.tour.json、yilan-112.crash.zip）。
 """
 from __future__ import annotations
 
 import csv
+import io
 import json
 import math
 import re
 import statistics
 import sys
 import unicodedata
+import zipfile
 from concurrent.futures import ProcessPoolExecutor
 from datetime import date
 from pathlib import Path
@@ -30,6 +33,10 @@ PATH = ROOT / "data" / "doors.json"
 # 同一側相差 20 號以內的其他門牌也要在 150 公尺內，才算可靠
 NEAR_NUMBERS, _AGREE_NUMBERS, _AGREE_M = 10, 20, 150
 _SPREAD_M = 150  # 同一個門牌有好幾個點又相隔很遠：同名的路，不採用
+# 事故地點：「中山路四段383號前0.0公尺」。燈桿、電桿的編號不是門牌，「對面」和離門牌超過 20 公尺的不用
+_CRASH, _CRASH_AWAY = re.compile(r"(.*?\d(?:之\d+)?號(?:之\d+)?)(.*)"), re.compile(r"(\d+(?:\.\d+)?)\s*公尺")
+_CRASH_SKIP, _CRASH_M = re.compile("對面|桿|燈"), 20
+_LOOSE_AGREE = 0.7  # 最近的點可以差到 _AGREE_NUMBERS 號。旅館自填與事故現場的座標難免有錯：附近至少兩個不同的點、而且七成以上吻合才採用
 
 
 def load(path=PATH):
@@ -60,7 +67,7 @@ def to_wgs84(x, y):
     return round(math.degrees(lat), 5), round(121 + math.degrees(lng), 5)
 
 
-def _rows(path):
+def _rows(path, city):
     """各縣市的檔案都是「…街路段、地區、巷、弄、號、橫座標、縱座標」，只差欄名。逐列給 (街路段, 巷弄號, x, y)。"""
     if path.name.endswith(".osm.json"):
         for e in json.loads(path.read_text(encoding="utf-8")):
@@ -79,6 +86,9 @@ def _rows(path):
             if at.get("StreetAddress"):
                 yield at["StreetAddress"], "", item.get("PositionLon"), item.get("PositionLat")
         return
+    if path.name.endswith(".crash.zip"):
+        yield from _crashes(path, city)
+        return
     if path.suffix == ".json":
         rows = [list(r.values()) for r in json.loads(path.read_text(encoding="utf-8-sig"))]
     else:
@@ -96,6 +106,27 @@ def _rows(path):
         yield row[-7], "".join(str(v or "") for v in row[-5:-2]), x, y
 
 
+def _crashes(path, city):
+    """警政署的傷亡道路交通事故資料（全國一年一檔）：只取檔名那個城市、寫了門牌的地點。"""
+    counties = tuple(n.replace("臺", "台") for n in CITIES[city]["osm_names"])
+    with zipfile.ZipFile(path) as archive:
+        for name in archive.namelist():
+            if not name.lower().endswith(".csv"):
+                continue
+            with archive.open(name) as raw:
+                rows = csv.reader(io.TextIOWrapper(raw, encoding="utf-8-sig", errors="replace", newline=""))
+                head = next(rows, [])
+                if not {"發生地點", "經度", "緯度"} <= set(head):
+                    continue
+                at, x, y = (head.index(k) for k in ("發生地點", "經度", "緯度"))
+                for row in rows:
+                    if len(row) <= max(at, x, y) or not row[at].replace("臺", "台").startswith(counties) or _CRASH_SKIP.search(row[at]):
+                        continue
+                    match = _CRASH.match(unicodedata.normalize("NFKC", row[at]))
+                    if match and all(float(m) <= _CRASH_M for m in _CRASH_AWAY.findall(match[2])):
+                        yield match[1], "", row[x], row[y]
+
+
 def _number(key):
     """門牌 key 的 (號, 之幾)；沒有之幾是 0。"""
     number, _, sub = key.rpartition("|")[2].partition("-")
@@ -103,11 +134,11 @@ def _number(key):
 
 
 def _scan(job):
-    """一個檔案裡，和要找的門牌同路同巷弄的點：{(路段巷弄): [(號, 之幾, 緯度, 經度, 是否業者自填)]}。"""
-    path, lanes = job
+    """一個檔案裡，和要找的門牌同路同巷弄的點：{(路段巷弄): [(號, 之幾, 緯度, 經度, 是否來自旅館清單或事故資料)]}。"""
+    path, lanes, city = job
     roads = {lane.split("|")[0] for lane in lanes}
-    seen, found, loose = {}, {}, path.name.endswith(".tour.json")
-    for street, rest, x, y in _rows(path):
+    seen, found, loose = {}, {}, path.name.endswith((".tour.json", ".crash.zip"))
+    for street, rest, x, y in _rows(path, city):
         if street not in seen:
             plain = unicodedata.normalize("NFKC", str(street or "")).replace("臺", "台").strip()
             plain = addresses.fix_spots(plain)
@@ -124,7 +155,7 @@ def _scan(job):
             continue
         lat, lng = (y, x) if x < 180 else to_wgs84(x, y)
         found.setdefault(key.rpartition("|")[0], []).append((*_number(key), lat, lng, loose))
-    return path.name, found
+    return found
 
 
 def _pick(spots):
@@ -148,30 +179,50 @@ def _estimate(spots, number):
     return at
 
 
+def _estimate_loose(spots, number):
+    """加上旅館清單和事故資料的推估：同一側最近的點取中間，容許少數座標記錯。
+
+    同一側推不出來時也看對面，但前後的號碼都要有，才不會差到另一段路去。
+    """
+    around = {s[:4] for s in spots if abs(s[0] - number) <= _AGREE_NUMBERS}  # 一起事故的每個當事人各一列，只算一次
+    sides = [{s for s in around if (s[0] - number) % 2 == 0}]
+    if any(s[0] <= number for s in around) and any(s[0] >= number for s in around):
+        sides.append(around)
+    for side in filter(None, sides):
+        gap = min(abs(s[0] - number) for s in side)
+        near = [s for s in side if abs(s[0] - number) == gap]
+        lat, lng = statistics.median(s[2] for s in near), statistics.median(s[3] for s in near)
+        agree = {s[2:] for s in side if matching.haversine_m(lat, lng, s[2], s[3]) <= _AGREE_M}
+        if len(agree) >= max(2, _LOOSE_AGREE * len({s[2:] for s in side})):
+            return round(lat, 5), round(lng, 5)
+    return None
+
+
 def collect(folder, wanted):
     """wanted 是 {行政區: {門牌 key}}；回傳 {行政區: {門牌 key: [緯度, 經度(, 1)]}}，第三個值表示由附近門牌推估。"""
     lanes = {}
     for district, keys in wanted.items():
         lanes.setdefault(city_of(district), set()).update(k.rpartition("|")[0] for k in keys)
-    jobs = [(p, lanes[c]) for p in sorted(Path(folder).iterdir()) for c in CITIES
-            if re.match(rf"{c}(?![a-z_])", p.name) and c in lanes and p.suffix in (".csv", ".json")]
+    jobs = [(p, lanes[c], c) for p in sorted(Path(folder).iterdir()) for c in CITIES
+            if re.match(rf"{c}(?![a-z_])", p.name) and c in lanes and p.name.endswith((".csv", ".json", ".crash.zip"))]
     locator, by_lane = geo.DistrictLocator.load(), {}
     with ProcessPoolExecutor(6) as pool:
-        for name, found in pool.map(_scan, jobs):
-            print(f"{name}：{sum(map(len, found.values()))} 個門牌", file=sys.stderr)
+        for (path, _, city), found in zip(jobs, pool.map(_scan, jobs)):
+            print(f"{path.name}：{sum(map(len, found.values()))} 個門牌", file=sys.stderr)
             for lane, spots in found.items():
                 for spot in spots:
                     district = locator.locate(spot[2], spot[3])
-                    if district in wanted:
+                    if district in wanted and city_of(district) == city:  # 旅館清單是全國的，不能動到別的縣市
                         by_lane.setdefault((district, lane), []).append(spot)
     points = {}
     for district, keys in wanted.items():
         for key in sorted(keys):
             lane, _, number = key.rpartition("|")
             spots = by_lane.get((district, lane), [])
-            spots = [s for s in spots if not s[4]] or spots  # 業者自己填的座標只在沒有門牌資料時用，一律算推估
-            same = [s for s in spots if s[:2] == _number(key) and not s[4]]
-            at = _pick(same) if same else _estimate(spots, int(number.partition("-")[0]))
+            doors, number = [s for s in spots if not s[4]], int(number.partition("-")[0])
+            same = [s for s in doors if s[:2] == _number(key)]
+            # 旅館清單和事故資料只在門牌資料查不到也推不出來時用，一律算推估
+            at = _pick(same) if same else _estimate(doors, number) or (_estimate_loose(spots, number) if len(doors) < len(spots) else None)
             if at:
                 points.setdefault(district, {})[key] = list(at) if same else [*at, 1]
     return points
@@ -198,7 +249,8 @@ def main(argv=None):
     data = load()
     data["meta"]["updated_at"] = date.today().isoformat()
     for district, keys in points.items():  # 舊的留著：這次的檔案可能不齊
-        data["points"].setdefault(district, {}).update(keys)
+        kept = data["points"].setdefault(district, {})
+        kept.update({k: v for k, v in keys.items() if len(v) == 2 or len(kept.get(k, ())) != 2})  # 推估的不蓋掉真正的門牌
     lines = [f'    {json.dumps(d, ensure_ascii=False)}: {json.dumps(dict(sorted(k.items())), ensure_ascii=False)}' for d, k in sorted(data["points"].items())]
     PATH.write_text('{\n  "meta": ' + json.dumps(data["meta"], ensure_ascii=False, indent=2).replace("\n", "\n  ")
                     + ',\n  "points": {\n' + ",\n".join(lines) + "\n  }\n}\n", encoding="utf-8", newline="\n")

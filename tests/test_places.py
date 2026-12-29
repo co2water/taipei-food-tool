@@ -2,7 +2,9 @@
 import json
 import tempfile
 import unittest
+import zipfile
 from pathlib import Path
+from unittest import mock
 
 from pipeline import doors, places, recommend
 
@@ -58,6 +60,75 @@ class TestDoors(unittest.TestCase):
             Path(tmp, "taipei-hotel.tour.json").write_text(json.dumps({"Language": "Zh_tw", "Hotels": hotels}), encoding="utf-8")
             found = doors.collect(tmp, {D: {"甲路||||8", "甲路||||40"}})
         self.assertEqual({k: v[2:] for k, v in found[D].items()}, {"甲路||||8": [1]})
+
+    def crashes(self, spots, *keys, doors_csv=""):
+        """spots 是 [(發生地點, 往東幾公尺)]，每起事故寫兩列（兩個當事人）。"""
+        lat, lng = doors.to_wgs84(*XY)
+        rows = "".join(f"2026,{place},A2,{lng + dx / 101000},{lat}\n" * 2 for place, dx in spots)
+        with tempfile.TemporaryDirectory() as tmp:
+            with zipfile.ZipFile(Path(tmp, "taipei.crash.zip"), "w") as archive:
+                archive.writestr("112A2_1.csv", "\ufeff發生年度,發生地點,事故類別名稱,經度,緯度\n" + rows + "資料說明\n")
+                archive.writestr("manifest.csv", "name,description\n")
+            if doors_csv:
+                Path(tmp, "taipei.csv").write_text(HEAD + f"63,63,某里,1,{doors_csv}\n", encoding="utf-8-sig")
+            return doors.collect(tmp, {D: set(keys)}).get(D, {})
+
+    def test_file_only_affects_its_own_city(self):
+        """旅館清單是全國的：宜蘭縣的檔案裡有台北的旅館，也不能改到台北的門牌。"""
+        lat, lng = doors.to_wgs84(*XY)
+        hotels = [{"PostalAddress": {"StreetAddress": f"甲路{n}號"}, "PositionLat": lat + n / 1e5, "PositionLon": lng} for n in (8, 12)]
+        with tempfile.TemporaryDirectory() as tmp:
+            Path(tmp, "yilan-hotel.tour.json").write_text(json.dumps({"Hotels": hotels}), encoding="utf-8")
+            self.assertEqual(doors.collect(tmp, {D: {"甲路||||8"}, "宜蘭市": {"甲路||||8"}}), {})
+
+    def test_crash_sites_are_always_an_estimate(self):
+        found = self.crashes([("臺北市大安區甲路2段8號前0.0公尺", 0), ("台北市大安區甲路二段１２號前5.0公尺附近", 30)], "甲路|2|||8", "甲路|2|||22", "甲路|2|||23", "甲路|2|||40")
+        self.assertEqual({k: v[2:] for k, v in found.items()}, {"甲路|2|||8": [1], "甲路|2|||22": [1]})  # 對面又沒有更大的號碼、差太多的不採用
+
+    def test_crash_sites_need_two_that_agree(self):
+        place = "台北市大安區甲路8號前0.0公尺"
+        self.assertEqual(self.crashes([(place, 0)], "甲路||||8"), {})  # 同一起事故的兩列只算一次
+        self.assertEqual(self.crashes([(place, 0), (place, 400)], "甲路||||8"), {})
+        self.assertEqual(len(self.crashes([(place, 0), (place, 20)], "甲路||||8")), 1)
+        spots = [(place, 0), (place, 20), ("台北市大安區甲路10號前", 40), ("台北市大安區甲路12號前", 900)]
+        self.assertEqual(len(self.crashes(spots, "甲路||||8")), 1)  # 四個裡錯一個還能用
+        self.assertEqual(self.crashes(spots + [("台北市大安區甲路14號前", 700)], "甲路||||8"), {})
+
+    def test_crash_sites_across_the_road(self):
+        """同一側沒有紀錄時看對面，但前後的號碼都要有。"""
+        below, above, far = (f"台北市大安區甲路{n}號前" for n in (7, 13, 15))
+        self.assertEqual({k: v[2:] for k, v in self.crashes([(below, 0), (above, 40)], "甲路||||10").items()}, {"甲路||||10": [1]})
+        self.assertEqual(self.crashes([(above, 40), (far, 60)], "甲路||||10"), {})
+        self.assertEqual(self.crashes([(below, 0), (above, 400)], "甲路||||10"), {})
+
+    def test_crash_sites_that_are_not_a_door(self):
+        good = ("台北市大安區甲路8號前", 0)
+        for place in ("台北市大安區甲路10號對面", "台北市大安區甲路10號燈桿前", "台北市大安區甲路10號前21.0公尺", "台北市大安區甲路10號往西約100公尺處",
+                      "台北市大安區甲路電桿10號", "台北市大安區甲路路燈10號", "新北市永和區甲路10號前", "台北市大安區甲路與乙路口"):
+            self.assertEqual(self.crashes([good, (place, 10)], "甲路||||8"), {}, place)
+
+        for place in ("台北市大安區甲路10號前20.0公尺", "台北市大安區甲路10號之3附近"):
+            self.assertEqual(len(self.crashes([good, (place, 10)], "甲路||||8")), 1, place)
+        self.assertEqual(self.crashes([("台北市大安區甲路8之3號前", 0), ("台北市大安區甲路8號之3旁", 10)], "甲路||||8-3").keys(), {"甲路||||8-3"})
+
+    def test_refresh_keeps_real_doors(self):
+        """只放一部分檔案重新整理時，推估的位置不能蓋掉已有的真正門牌。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp, "doors.json")
+            path.write_text(json.dumps({"meta": {}, "points": {D: {"甲路||||8": [25.0, 121.5], "甲路||||9": [25.0, 121.5, 1]}}}), encoding="utf-8")
+            found = {D: {"甲路||||8": [25.1, 121.6, 1], "甲路||||9": [25.1, 121.6, 1], "甲路||||10": [25.1, 121.6]}}
+            with mock.patch.object(doors, "PATH", path), mock.patch.object(doors, "load", lambda: json.loads(path.read_text(encoding="utf-8"))), \
+                    mock.patch.object(doors, "collect", return_value=found):
+                doors.main([tmp])
+            points = json.loads(path.read_text(encoding="utf-8"))["points"][D]
+        self.assertEqual(points, {"甲路||||8": [25.0, 121.5], "甲路||||9": [25.1, 121.6, 1], "甲路||||10": [25.1, 121.6]})
+
+    def test_real_doors_win_over_crash_sites(self):
+        spots = [("台北市大安區甲路8號前", 90), ("台北市大安區甲路10號前", 95)]
+        found = self.crashes(spots, "甲路||||8", "甲路||||10", doors_csv=self.row("甲路", "", "", "8號"))
+        lat, lng = doors.to_wgs84(*XY)
+        self.assertEqual({k: v[2:] for k, v in found.items()}, {"甲路||||8": [], "甲路||||10": [1]})  # 10 號附近沒有第二個門牌，改用事故資料
+        self.assertEqual(found["甲路||||8"], [lat, lng])
 
     def test_same_road_name_far_apart_is_not_used(self):
         self.assertEqual(self.collect([self.row("甲路", "", "", "8號"), self.row("甲路", "", "", "8號", 900)], "甲路||||8"), {})
