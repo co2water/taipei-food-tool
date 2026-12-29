@@ -357,6 +357,15 @@ class TestLocalBlogs(unittest.TestCase):
             self.assertLess(asked[0][0], "2026-01-01")
             self.assertGreater(asked[1][0], "2026-12-01")
 
+    def test_feed_with_old_id_also_drops_republished_posts(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            config = Path(tmp) / "config.json"
+            for extra, left in (({}, 1), ({"old_id": 100}, 0)):
+                config.write_text(json.dumps({"blogs": [{"name": "近", "host": "near.example", "type": "rss", "feed": "x", **extra}]}), encoding="utf-8")
+                Path(tmp, "blogs.json").write_text(json.dumps({"near.example": {"fetched_at": "2026-12-22", "facts": 1, "posts": [
+                    {"title": "a", "url": "https://near.example/old", "date": "2026-09-05", "scope": "tainan"}]}}), encoding="utf-8")
+                self.assertEqual(len(live.collect_blogs(tmp, date(2026, 12, 24), config, lambda *_, **_limit: [])[0]), left)
+
     def test_short_full_refetch_keeps_the_cache(self):
         """整年重抓卻少了兩成以上：沿用快取，也不記成新版，明天再試。"""
         with tempfile.TemporaryDirectory() as tmp:

@@ -177,7 +177,7 @@ def collect_blogs(cache_dir, today=None, config=BLOGS_PATH, fetch=blogs.fetch_po
         posts, fetched_at, facts = {p["url"]: p for p in old["posts"]}, old["fetched_at"], old.get("facts")
         try:
             if local is None:
-                full = blog.get("type") == "wordpress" and since == oldest
+                full = since == oldest and (blog.get("type") == "wordpress" or "old_id" in blog)
                 # 整年重抓拿到的比快取少兩成以上，當作抓取失敗，不要用它取代快取
                 limit = {"at_least": sum(p["date"] >= oldest for p in old["posts"]) * 4 // 5 - 5} if full else {}
                 fresh = {p["url"]: p for p in fetch(blog, since, **limit)}

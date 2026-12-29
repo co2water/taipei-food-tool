@@ -247,7 +247,8 @@ class TestDerive(unittest.TestCase):
     def test_sponsored_by_text_or_category(self):
         self.assertTrue(self.derive("台北某店", "感謝店家邀請")["sponsored"])
         self.assertTrue(self.derive("台北某店", categories=[9])["sponsored"])
-        self.assertFalse(self.derive("台北某店", "自費")["sponsored"])
+        self.assertTrue(self.derive("台北某店", "店家資訊 *本文為邀約，內容為個人感受")["sponsored"])
+        self.assertFalse(self.derive("台北某店", "自費，本文不是邀約")["sponsored"])
 
 
 class TestFetch(unittest.TestCase):
@@ -290,6 +291,22 @@ class TestFetch(unittest.TestCase):
             return text.replace("某店", '某"店', 1) if set(numbers) & set(range(6)) else text
 
         self.assertEqual(len(blogs.fetch_posts(BLOG, "2025-01-01", get=get, sleep=lambda _s: None)), 244)
+
+    def test_feed_posts_older_than_old_id_need_a_new_visit(self):
+        """RSS 沒有文章編號欄位，用 guid 的「?p=」認出改日期的舊文；內文有新照片的留下。"""
+        def item(slug, guid, photo):
+            return (f"<item><title>{slug}</title><link>https://a.example/{slug}</link><guid>https://a.example/{guid}</guid>"
+                    f"<pubDate>Tue, 29 Dec 2026 04:43:20 +0000</pubDate><description>&lt;img src=\"https://a.example/{photo}/1.jpg\"&gt;</description></item>")
+        xml = "<rss><channel>" + item("new", "?p=120", "2019/01") + item("old", "?p=90", "2019/01") + item("moved", "moved", "2019/01") \
+            + item("again", "?p=80", "2026/11") + "</channel></rss>"
+        def run(**extra):
+            blog = {"name": "甲", "host": "a.example", "type": "rss", "feed": "https://a.example/feed/", **extra}
+            pages = iter(["", xml, "<rss><channel></channel></rss>"])
+            found = blogs.fetch_posts(blog, "2025-12-29", get=lambda _url: next(pages), sleep=lambda _s: None, today=date(2026, 12, 29))
+            self.assertFalse(any("check" in p for p in found))
+            return [p["title"] for p in found]
+        self.assertEqual(run(old_id=100), ["new", "again"])
+        self.assertEqual(run(), ["new", "old", "moved", "again"])
 
     def test_blank_page_is_fetched_in_smaller_parts(self):
         def get(url, limit=10):

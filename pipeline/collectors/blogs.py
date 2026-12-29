@@ -41,7 +41,7 @@ ROUNDUP_RE = re.compile(
     r"\d{1,3}\s*(?:家|間|攤|大|選)(?!店|門市)", re.I)
 SPONSORED_RE = re.compile(
     r"業配|合作文|廠商(?:提供|邀約|合作)|店家(?:提供|邀約|邀請)|體驗邀約|邀約(?:體驗|試吃|文)|"
-    r"試吃(?:邀約|邀請|體驗)|本文(?:為|與).{0,8}合作|感謝.{0,10}邀請|sponsored", re.I)
+    r"試吃(?:邀約|邀請|體驗)|本文(?:為|與).{0,8}合作|[本此][篇文]{1,2}(?:為|是|屬)邀約|感謝.{0,10}邀請|sponsored", re.I)
 
 
 class RobotsDisallowed(RuntimeError):
@@ -232,9 +232,12 @@ def parse_rss(xml_text, blog):
     posts = []
     for item in ET.fromstring(xml_text.strip().encode("utf-8")).findall("channel/item"):
         day = parsedate_to_datetime(item.findtext("pubDate")).astimezone(TAIPEI_TZ)
-        body = item.findtext(CONTENT_TAG) or item.findtext("description") or ""
-        posts.append(derive(item.findtext("title"), (item.findtext("link") or "").strip(),
-                            day.date().isoformat(), body, blog))
+        body, day = item.findtext(CONTENT_TAG) or item.findtext("description") or "", day.date().isoformat()
+        post = derive(item.findtext("title"), (item.findtext("link") or "").strip(), day, body, blog)
+        if blog.get("old_id"):  # 用 guid「?p=編號」判斷改日期的舊文；沒有編號的是搬家前的文章，更舊
+            number = re.search(r"[?&]p=(\d+)", item.findtext("guid") or "")
+            post["check"] = {"id": int(number[1]) if number else 0, "month": day[:7], "photos": photo_months(body), "revisited": revisited(body)}
+        posts.append(post)
     return posts
 
 
@@ -342,8 +345,10 @@ def fetch_posts(blog, since, get=_get, sleep=time.sleep, today=None, at_least=0)
     shared = shared_photos(checks.values())
     unproven = {url: check["id"] for url, check in checks.items() if not has_new_visit(check, old_day[:7], shared)}
     if unproven:
-        wait(pause)
-        oldest = old_post_id(blog, old_day, get)
+        oldest = blog.get("old_id")
+        if not oldest:
+            wait(pause)
+            oldest = old_post_id(blog, old_day, get)
         for url, number in unproven.items():
             if oldest and number < oldest:
                 del posts[url]
