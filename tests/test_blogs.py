@@ -55,6 +55,17 @@ class TestAddresses(unittest.TestCase):
         self.assertNotEqual(addresses.street_key("四維路170巷27號"), addresses.street_key("四維路170號"))
         self.assertIsNone(addresses.street_key("台北市"))
 
+    def test_door_key_without_street(self):
+        """鄉下的門牌沒有路名：用聚落、沒寫聚落用村里，「某某巷」也算。"""
+        for address, key in (("苗栗縣大湖鄉富興村水尾2-22號", "水尾||||2-22"), ("臺南市白河區關子嶺６５號之２８", "關子嶺||||65-28"), ("關子嶺65-28號", "關子嶺||||65-28"),
+                             ("苗栗縣通霄鎮白東里5鄰37號", "白東||||37"), ("苗栗縣通霄鎮白東132號前", "白東||||132"), ("南投縣魚池鄉新城村通文巷6之31號", "通文巷||||6-31"),
+                             ("嘉義縣中埔鄉隆興村汴頭1附71號", "汴頭||||1-71"), ("高雄市美濃區吉洋里成功新村27-5號", "成功新村||||27-5"), ("臺南市善化區坐駕里12弄29號", "坐駕|||12|29"),
+                             ("花蓮縣花蓮市國興里豐村12號", "豐||||12"), ("豐村12號", "豐||||12")):
+            self.assertEqual(addresses.door_key(address), key, address)
+            self.assertIsNone(addresses.street_key(address), address)
+        for address in ("台南市安定區77之32號", "花蓮縣壽豐鄉台11線鹽寮129號", "彰化縣大村鄉大村路臨12號", "台北市大安區", "", None):
+            self.assertIsNone(addresses.door_key(address), address)
+
     def test_phones(self):
         self.assertEqual(addresses.find_phones("02-2345-6789 / (02)23456789 / +886 2 2345 6789"), ["23456789"])
         self.assertEqual(addresses.find_phones("手機 0912-345-678"), [])

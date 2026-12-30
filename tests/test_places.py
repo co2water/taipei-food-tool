@@ -61,12 +61,12 @@ class TestDoors(unittest.TestCase):
             found = doors.collect(tmp, {D: {"甲路||||8", "甲路||||40"}})
         self.assertEqual({k: v[2:] for k, v in found[D].items()}, {"甲路||||8": [1]})
 
-    def crashes(self, spots, *keys, doors_csv=""):
+    def crashes(self, spots, *keys, doors_csv="", name="taipei"):
         """spots 是 [(發生地點, 往東幾公尺)]，每起事故寫兩列（兩個當事人）。"""
         lat, lng = doors.to_wgs84(*XY)
         rows = "".join(f"2026,{place},A2,{lng + dx / 101000},{lat}\n" * 2 for place, dx in spots)
         with tempfile.TemporaryDirectory() as tmp:
-            with zipfile.ZipFile(Path(tmp, "taipei.crash.zip"), "w") as archive:
+            with zipfile.ZipFile(Path(tmp, f"{name}.crash.zip"), "w") as archive:
                 archive.writestr("112A2_1.csv", "\ufeff發生年度,發生地點,事故類別名稱,經度,緯度\n" + rows + "資料說明\n")
                 archive.writestr("manifest.csv", "name,description\n")
             if doors_csv:
@@ -110,6 +110,34 @@ class TestDoors(unittest.TestCase):
         for place in ("台北市大安區甲路10號前20.0公尺", "台北市大安區甲路10號之3附近"):
             self.assertEqual(len(self.crashes([good, (place, 10)], "甲路||||8")), 1, place)
         self.assertEqual(self.crashes([("台北市大安區甲路8之3號前", 0), ("台北市大安區甲路8號之3旁", 10)], "甲路||||8-3").keys(), {"甲路||||8-3"})
+
+    def test_national_crash_file(self):
+        """全國一年一檔：開頭寫 taiwan 就一次給所有縣市用；地址寫的行政區和座標對不上的不用。"""
+        spots = [("台北市大安區甲路8號前", 0), ("台北市大安區甲路10號前", 20)]
+        self.assertEqual(self.crashes(spots, "甲路||||8", name="taiwan-112"), self.crashes(spots, "甲路||||8"))
+        self.assertEqual(self.crashes([("台北市信義區甲路8號前", 0), ("宜蘭縣宜蘭市甲路10號前", 20)], "甲路||||8", name="taiwan-112"), {})
+
+    def test_crash_sites_with_a_sub_number(self):
+        """「之幾」只用同一號的點，不拿隔壁號碼推。"""
+        spots = [("台北市大安區甲路8號前", 0), ("台北市大安區甲路10號前", 20)]
+        self.assertEqual(self.crashes(spots, "甲路||||8-2", "甲路||||12-2").keys(), {"甲路||||8-2"})
+
+    def test_rural_crash_sites_need_the_same_number(self):
+        """沒有路名的鄉下門牌不照順序排，只用同一個門牌的點。"""
+        near = [("台北市大安區某里水尾10號前", 20), ("台北市大安區水尾6號前", 30)]
+        self.assertEqual(self.crashes(near, "水尾||||8"), {})
+        self.assertEqual(self.crashes([("台北市大安區某里3鄰水尾8號前", 0), *near], "水尾||||8", "水尾||||8-1").keys(), {"水尾||||8"})
+        same = [("台北市大安區水尾8號前", 0), ("台北市大安區水尾8號旁", 30)]
+        away = [(f"台北市大安區水尾{n}號前", 900 + n) for n in (4, 6, 10, 12)]
+        self.assertEqual(self.crashes(same + away, "水尾||||8").keys(), {"水尾||||8"})  # 同一個門牌有兩個吻合的點就不看附近
+        self.assertEqual(self.crashes([same[0], ("台北市大安區水尾8號旁", 300), *away], "水尾||||8"), {})
+        self.assertEqual(self.crashes([same[0], *away], "水尾||||8"), {})
+
+    def test_rural_door_in_the_area_column(self):
+        rows = [f",水尾,,,８號之１,{XY[0]},{XY[1]}", f",,,,９號,{XY[0]},{XY[1]}"]
+        self.assertEqual({k: v[2:] for k, v in self.collect(rows, "水尾||||8-1", "水尾||||9").items()}, {"水尾||||8-1": []})
+        rows = [f",水尾,,,{n}號,{XY[0]},{XY[1]}" for n in (6, 10)]
+        self.assertEqual(self.collect(rows, "水尾||||8"), {})  # 真門牌也不用附近的號碼推
 
     def test_refresh_keeps_real_doors(self):
         """只放一部分檔案重新整理時，推估的位置不能蓋掉已有的真正門牌。"""

@@ -30,6 +30,10 @@ _SPOT_RE = re.compile(
     rf"(?P<city>澎湖縣|金門縣|連江縣)\s*(?P<district>{'|'.join(n for names in _ISLANDS.values() for n in names)})\s*"
     r"(?:(?P<village>[一-鿿]{1,4}?[里村])(?![里村])\s*)?(?:\d{1,3}鄰\s*)?(?P<spot>[一-鿿]{1,5}?)?\s*"
     r"(?P<no>\d+)(?:\s*[-之]\s*(?P<sub>\d+))?\s*號(?:\s*之\s*(?P<sub2>\d+)(?!\s*樓))?")
+# 鄉下的門牌也常沒有路名：「中埔鄉社口村檨仔林17-16號」「魚池鄉通文巷6-31號」「通霄鎮白東里5鄰37號」「中埔鄉汴頭1附71號」
+_RURAL_RE = re.compile(
+    rf"(?:(?:{AREA_ALT})\s*(?:{RAW_ALT})|(?:{RAW_ALT}))?\s*(?:(?P<village>[一-鿿]{{1,3}}(?<!新)[里村])\s*)?(?:\d{{1,3}}鄰\s*)?(?P<spot>[一-鿿]{{2,8}}?)?\s*"
+    r"(?:(?P<lane>\d+)\s*巷\s*)?(?:(?P<alley>\d+)\s*弄\s*)?(?P<no>\d+)(?:\s*[-之附]\s*(?P<sub>\d+))?\s*號")
 _SPOT_ALIAS = {"福沃": "福澳", "塘歧": "塘岐"}
 _ISLET_RE = re.compile(r"(?:連江縣?|馬祖)\s*(南竿|北竿|東引|莒光)(?!鄉)島?(?=\s*[一-鿿]{2}村)")  # 「連江縣北竿塘岐村」漏了鄉
 # 02、04 是 8 碼，03、05、06、07、08 是 7 碼；彰化的 04 是 7、8 開頭的 7 碼。
@@ -73,8 +77,19 @@ def door_key(address):
     spot = _spot(address)
     if spot:
         return _spot_key(spot) + (f"-{int(spot['sub'] or spot['sub2'])}" if spot["sub"] or spot["sub2"] else "")
-    match = _street(re.sub(rf"號\s*之\s*({_NUM})(?!\s*樓)", r"之\1號", unicodedata.normalize("NFKC", address or "")))  # 「12號之1」就是「12之1號」
-    return match and _key(match) + (f"-{_number(match['sub'])}" if match["sub"] else "")
+    address = re.sub(rf"號\s*之\s*({_NUM})(?!\s*樓)", r"之\1號", unicodedata.normalize("NFKC", address or ""))  # 「12號之1」就是「12之1號」
+    match = _street(address)
+    return _key(match) + (f"-{_number(match['sub'])}" if match["sub"] else "") if match else _rural_key(address)
+
+
+def _rural_key(address):
+    """沒有路名的門牌，聚落（沒寫就用村里）或「某某巷」當成路名；認不出來回 None。"""
+    match = _RURAL_RE.match(re.sub(r"^\d{3,6}\s*", "", _clean(address)))
+    place = match and re.sub("(?<!新)[里村]$", "", match["spot"] or match["village"] or "")  # 聚落也有叫「豐村」的，寫法不同要得到同一個 key
+    if not place or place.endswith("臨"):  # 「某路臨12號」是臨時門牌
+        return None
+    number = str(int(match["no"])) + (f"-{int(match['sub'])}" if match["sub"] else "")
+    return "|".join((place, "", match["lane"] or "", match["alley"] or "", number))
 
 
 def street_key(address):

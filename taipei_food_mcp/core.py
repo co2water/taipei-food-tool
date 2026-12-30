@@ -25,7 +25,7 @@ DATA_URL = SITE + "data/restaurants.json"
 USER_AGENT = f"taipei-food-mcp/{__version__} (+https://github.com/co2water/taipei-food-tool)"
 CACHE_SECONDS = 6 * 3600
 MAX_LIMIT = 50
-ATTRIBUTION = "店家資料 © OpenStreetMap contributors (ODbL)，部分座標取自縣市政府門牌資料與交通部觀光署的開放資料；食記著作權屬原作者，引用時請附原文連結。"
+ATTRIBUTION = "店家資料 © OpenStreetMap contributors (ODbL)，部分座標取自縣市政府門牌資料、內政部警政署與交通部觀光署的開放資料；食記著作權屬原作者，引用時請附原文連結。"
 
 
 PRICE_TIERS = {"low": "500 元以下", "mid": "501–3000 元", "high": "超過 3000 元"}
