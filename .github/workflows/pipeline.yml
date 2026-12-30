@@ -20,6 +20,8 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 110
+    env:
+      TZ: Asia/Taipei  # 主機預設是 UTC，台北早上 8 點前更新會寫成前一天
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
